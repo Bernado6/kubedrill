@@ -1,0 +1,116 @@
+{
+  "id": "ckad-net-010",
+  "exam": "CKAD",
+  "domain": "Services and Networking",
+  "topic": "Multi-port Service with named target ports, read back with jsonpath and EndpointSlices",
+  "set": 6,
+  "taskInSet": 5,
+  "weightPercent": 5,
+  "capMinutes": 5,
+  "kind": "output-file",
+  "context": "k8s-net",
+  "namespace": "titan",
+  "tags": [
+    "service",
+    "multi-port",
+    "named-targetport",
+    "endpointslice",
+    "jsonpath",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "service-port-vs-targetport-vs-containerport",
+    "multi-port-services-need-port-names",
+    "endpointslices-replace-endpoints"
+  ],
+  "setup": "kubectl config use-context k8s-net\nkubectl create ns titan 2>/dev/null\nkubectl label ns titan ckad=practice --overwrite\nkubectl -n titan delete svc gateway --ignore-not-found\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: gateway\n  namespace: titan\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: gateway\n  template:\n    metadata:\n      labels:\n        app: gateway\n    spec:\n      containers:\n      - name: api\n        image: registry.k8s.io/e2e-test-images/agnhost:2.47\n        args: [\"netexec\", \"--http-port=8080\"]\n        ports:\n        - name: http\n          containerPort: 8080\n      - name: admin\n        image: nginx:1.27-alpine\n        ports:\n        - name: admin\n          containerPort: 80\nYAML\nkubectl -n titan rollout status deploy gateway --timeout=180s\nclear && echo \"Set 6 Task 5 ready. Start your timer.\"",
+  "situation": "Deployment gateway in Namespace titan runs **2 Pods**, each with an `api` container listening on 8080 and an `admin` container (nginx) on 80. Both containers must be reachable through **one Service** on different ports, and the result must be documented in two files.",
+  "requirements": [
+    {
+      "title": "Create the multi-port Service",
+      "text": "Create a Service gateway of type `ClusterIP` for the gateway Pods with **two TCP ports**: one named `web` on port `80` whose targetPort is the **container port name** `http`, and one named `admin` on port `9090` whose targetPort is the **container port name** `admin`.",
+      "warn": "**Do not modify** Deployment gateway."
+    },
+    {
+      "title": "Record the port mapping",
+      "text": "Write the output of `kubectl get svc gateway -o jsonpath='{range .spec.ports[*]}{.name}:{.port}->{.targetPort}{\"\\n\"}{end}'` **exactly as printed** to /opt/course/10/ports.txt."
+    },
+    {
+      "title": "Record the endpoint count",
+      "text": "Write the output of `kubectl get endpointslices -l kubernetes.io/service-name=gateway -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{\"\\n\"}{end}' | wc -l` to /opt/course/10/count.txt. It is the number of Pod addresses behind the Service."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-net", "kind": "value" },
+    { "label": "Namespace", "value": "titan", "kind": "resource" },
+    { "label": "Deployment", "value": "gateway", "kind": "resource" },
+    { "label": "Service", "value": "gateway", "kind": "resource" },
+    { "label": "Port 1", "value": "web", "kind": "value" },
+    { "label": "Port 1 number", "value": "80", "kind": "value" },
+    { "label": "Port 1 targetPort", "value": "http", "kind": "value" },
+    { "label": "Port 2", "value": "admin", "kind": "value" },
+    { "label": "Port 2 number", "value": "9090", "kind": "value" },
+    { "label": "Port 2 targetPort", "value": "admin", "kind": "value" },
+    { "label": "EndpointSlice label", "value": "kubernetes.io/service-name=gateway", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/10/ports.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/10/count.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- gateway svc\"; kubectl -n titan get svc gateway -o jsonpath='{.spec.type} selector={.spec.selector}{\"\\n\"}{range .spec.ports[*]}{.name} {.port} {.targetPort} {.protocol}{\"\\n\"}{end}'\necho \"--- endpointslice ports and addresses\"; kubectl -n titan get endpointslices -l kubernetes.io/service-name=gateway -o jsonpath='{range .items[*]}ports={range .ports[*]}{.name}:{.port} {end}addresses={range .endpoints[*]}{.addresses[0]} {end}{\"\\n\"}{end}'\necho \"--- reach both ports from a pod\"; kubectl -n titan run tmp-check --image=busybox:1.36 --restart=Never --rm -i -- sh -c 'wget -qO- -T 5 http://gateway:80/hostname; echo; wget -qO- -T 5 http://gateway:9090 | head -1' 2>/dev/null\necho \"--- ports.txt\"; cat -A /opt/course/10/ports.txt\necho \"--- ports.txt vs live\"; diff <(kubectl -n titan get svc gateway -o jsonpath='{range .spec.ports[*]}{.name}:{.port}->{.targetPort}{\"\\n\"}{end}') /opt/course/10/ports.txt && echo PORTS MATCH || echo PORTS MISMATCH\necho \"--- count.txt\"; cat -A /opt/course/10/count.txt\necho \"--- untouched\"; kubectl -n titan get deploy gateway -o jsonpath='generation={.metadata.generation}{\"\\n\"}'",
+  "passCriteria": [
+    "gateway svc: ClusterIP selector={\"app\":\"gateway\"} (or any selector matching both Pods), then two lines: web 80 http TCP and admin 9090 admin TCP",
+    "endpointslice ports and addresses: one line with ports=web:8080 admin:80 (both named targetPorts resolved to container ports; order may differ) and two addresses",
+    "reach both ports: a Pod name starting with gateway- then a line starting with <!DOCTYPE html>",
+    "ports.txt: web:80->http$ then admin:9090->admin$ (in the Service's port order), and PORTS MATCH",
+    "count.txt: 2$ and nothing else",
+    "untouched: generation=1"
+  ],
+  "method": "A Service with more than one port must name every port, and a targetPort can be a number or the name of a containerPort in the Pod spec, never a Service port name. Read the container port names from the Deployment first, generate the Service with k create svc clusterip, rename the ports and point the targetPorts at those names, then check the EndpointSlice: it shows the resolved container port numbers next to the Pod addresses, which proves the names matched. When a task hands you the exact command whose output goes in a file, run it unchanged in the right namespace and redirect it; never retype what it prints.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-net\nk config set-context --current --namespace=titan",
+      "explain": "Switch to the task's context and make titan the default namespace so the Service is created next to the Pods and the given commands read the right objects."
+    },
+    {
+      "cmd": "k get deploy gateway -o jsonpath='{range .spec.template.spec.containers[*]}{.name}: {.ports[*].name}={.ports[*].containerPort}{\"\\n\"}{end}'\nk get pods --show-labels",
+      "explain": "Read the Pod side before writing the Service: container api declares port http=8080, container admin declares admin=80, and the Pods carry app=gateway. The two names are what the targetPorts must reference."
+    },
+    {
+      "cmd": "k create svc clusterip gateway --tcp=80:8080 --tcp=9090:80 $do > 10-svc.yaml\nvim 10-svc.yaml",
+      "explain": "The generator gives a ClusterIP Service with selector app: gateway, which already matches the Deployment Pods, and two ports named 80-8080 and 9090-80 with numeric targetPorts. In vim change the names to web and admin and the targetPorts to http and admin (the containerPort names from the Pod spec). Names are compulsory on a multi-port Service and apply rejects it without them."
+    },
+    {
+      "cmd": "k apply -f 10-svc.yaml\nk get endpointslices -l kubernetes.io/service-name=gateway -o yaml | yq '.items[].ports, .items[].endpoints[].addresses'",
+      "explain": "Apply, then read the EndpointSlice that the Service owns (found by its kubernetes.io/service-name label). Its ports list shows web resolved to 8080 and admin to 80, and there are two address lists: both named targetPorts matched container ports on both Pods. If a targetPort name is wrong, that port is missing from the slice."
+    },
+    {
+      "cmd": "kubectl get svc gateway -o jsonpath='{range .spec.ports[*]}{.name}:{.port}->{.targetPort}{\"\\n\"}{end}' > /opt/course/10/ports.txt\ncat -A /opt/course/10/ports.txt",
+      "explain": "Run the given command unchanged with a redirect. The jsonpath must stay in single quotes so the shell does not eat the {\"\\n\"}. cat -A shows web:80->http$ and admin:9090->admin$, one per line, exactly what the checks diff against the live Service."
+    },
+    {
+      "cmd": "kubectl get endpointslices -l kubernetes.io/service-name=gateway -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{\"\\n\"}{end}' | wc -l > /opt/course/10/count.txt\ncat -A /opt/course/10/count.txt",
+      "explain": "Each endpoint prints one address and a newline, wc -l counts the newlines, and the redirect goes after wc so the file holds the count, not the addresses. Both Pods are Ready, so the file is 2$."
+    },
+    {
+      "cmd": "k run tmp --image=busybox:1.36 --restart=Never --rm -it -- wget -qO- http://gateway:80/hostname",
+      "explain": "Optional proof from inside the cluster: the name resolves only in a Pod, and /hostname from agnhost returns a gateway Pod name. --rm removes the throwaway Pod so it does not linger in the graded state."
+    }
+  ],
+  "lessons": [
+    "Multi-port Services need a name on every port; k create svc clusterip --tcp=A:B --tcp=C:D generates them, then rename in vim.",
+    "A named targetPort refers to a containerPort name in the Pod spec, not to the Service port name; mixing them up gives a Service port with no endpoints.",
+    "EndpointSlices replaced Endpoints: find them with -l kubernetes.io/service-name=<svc>, and read their ports list to see which container port each named targetPort resolved to.",
+    "When the task gives the exact command, run it as written with the namespace set and redirect to the file; retyping the output invites typos.",
+    "Keep jsonpath in single quotes and put {\"\\n\"} inside the range so each item ends a line; wc -l then counts items.",
+    "Put the redirect at the end of the pipeline: | wc -l > file stores the count, > file | wc -l stores the addresses."
+  ],
+  "commonMistakes": [
+    "Forgetting -n / not setting the namespace, so the Service is created in default and the given commands print nothing, leaving ports.txt empty and count.txt at 0.",
+    "Setting targetPort: web (the Service port name) instead of http (the container port name): that port has no endpoints and the EndpointSlice shows only one port.",
+    "Leaving the generated port names 80-8080 and 9090-80, or dropping names entirely and getting a validation error on a multi-port Service.",
+    "Retyping the jsonpath by hand (jasonpath, a missing {end}, double quotes around it) instead of pasting the given command, and getting an error or a one-line file.",
+    "Writing the ports as a hand-made list (web 80 http) instead of the command's exact output, so the diff against the live Service fails.",
+    "Writing count.txt from k get endpoints or as text (2 endpoints) instead of the bare number from wc -l.",
+    "Running wget or curl against gateway on the node instead of in a Pod and concluding the Service is broken."
+  ]
+}

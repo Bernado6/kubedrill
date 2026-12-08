@@ -1,0 +1,121 @@
+{
+  "id": "ckad-net-001",
+  "exam": "CKAD",
+  "domain": "Services and Networking",
+  "topic": "Service selector and targetPort debugging",
+  "set": 1,
+  "taskInSet": 1,
+  "weightPercent": 6,
+  "capMinutes": 8,
+  "kind": "fix-the-broken-thing",
+  "context": "k8s-net",
+  "namespace": "mercury",
+  "tags": [
+    "service",
+    "selector",
+    "targetPort",
+    "endpoints",
+    "temp-pod",
+    "curl",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "service-selectors-and-endpoints",
+    "service-port-vs-targetport-vs-containerport",
+    "cluster-dns-resolves-only-inside-pods"
+  ],
+  "setup": "kubectl create ns mercury\nkubectl label ns mercury ckad=practice\nkubectl -n mercury create deploy web-frontend --image=nginx:1.27-alpine --replicas=3 --port=80\nkubectl -n mercury patch deploy web-frontend --type=merge -p '{\"spec\":{\"template\":{\"metadata\":{\"labels\":{\"tier\":\"frontend\"}}}}}'\nkubectl apply -f - <<'YAML'\napiVersion: v1\nkind: Service\nmetadata:\n  name: web-svc\n  namespace: mercury\nspec:\n  type: ClusterIP\n  selector:\n    app: webfrontend\n    tier: frontend\n  ports:\n  - name: http\n    port: 80\n    targetPort: 8080\nYAML\nkubectl -n mercury rollout status deploy web-frontend --timeout=180s\nclear && echo \"Task ready. Start your timer.\"",
+  "situation": "Deployment web-frontend runs **3 nginx Pods** in Namespace mercury. Service web-svc is supposed to send traffic to those Pods, but it **reaches none of them**.",
+  "requirements": [
+    {
+      "title": "Fix the Service",
+      "text": "Find and fix **every misconfiguration** on Service web-svc so that it routes traffic on port `80` to the web-frontend Pods.",
+      "warn": "**Do not change** Deployment web-frontend or its Pods."
+    },
+    {
+      "title": "Keep what must stay",
+      "text": "Service web-svc **must keep** its name, its type `ClusterIP` and its Service port `80`."
+    },
+    {
+      "title": "Record the endpoints",
+      "text": "Write the endpoint list of web-svc, **exactly as it appears** in the **ENDPOINTS** column of `kubectl get endpoints`, to the file /opt/course/1/endpoints.txt."
+    },
+    {
+      "title": "Prove it from inside the cluster",
+      "text": "Create a Pod named tmp-curl with image `nginx:1.27-alpine` in Namespace mercury. **From inside that Pod**, run `curl -s web-svc:80` and save its full output to the file /opt/course/1/response.html **on the node**.",
+      "warn": "Pod tmp-curl **must not exist** when you finish."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-net", "kind": "value" },
+    { "label": "Namespace", "value": "mercury", "kind": "resource" },
+    { "label": "Service", "value": "web-svc", "kind": "resource" },
+    { "label": "Deployment", "value": "web-frontend", "kind": "resource" },
+    { "label": "Temp Pod", "value": "tmp-curl", "kind": "resource" },
+    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/1/endpoints.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/1/response.html", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- service\"; kubectl -n mercury get svc web-svc -o jsonpath='{.spec.type} {.spec.ports[0].port} {.spec.ports[0].targetPort} {.spec.selector}{\"\\n\"}'\necho \"--- deployment generation\"; kubectl -n mercury get deploy web-frontend -o jsonpath='{.metadata.generation}{\"\\n\"}'\necho \"--- endpoints\"; kubectl -n mercury get ep web-svc\necho \"--- endpoints.txt\"; cat /opt/course/1/endpoints.txt\necho \"--- response.html\"; wc -c /opt/course/1/response.html; head -4 /opt/course/1/response.html\necho \"--- tmp-curl\"; kubectl -n mercury get pod tmp-curl",
+  "passCriteria": [
+    "service line: ClusterIP 80 80 {\"app\":\"web-frontend\",\"tier\":\"frontend\"}",
+    "deployment generation unchanged from setup (2)",
+    "endpoints: three IP:80 entries",
+    "endpoints.txt equals the ENDPOINTS column verbatim, e.g. 10.42.0.45:80,10.42.0.46:80,10.42.0.47:80",
+    "response.html starts with <!DOCTYPE html> and contains 'Welcome to nginx!'",
+    "tmp-curl: NotFound"
+  ],
+  "method": "A Service finds Pods by labels, then forwards to a port inside them. Check two things: selector vs Pod labels, and targetPort vs containerPort.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-net\nk config set-context --current --namespace=mercury",
+      "explain": "Switch to the task's context and make mercury the default namespace, so no command lands in default."
+    },
+    {
+      "cmd": "k get svc web-svc -o wide\nk get pods --show-labels",
+      "explain": "Compare the Service selector (app=webfrontend) with the Pod labels (app=web-frontend). The missing hyphen is mistake 1; empty ENDPOINTS is the symptom."
+    },
+    {
+      "cmd": "k get svc web-svc -o yaml | yq '.spec.ports'\nk get deploy web-frontend -o jsonpath='{.spec.template.spec.containers[0].ports}{\"\\n\"}'",
+      "explain": "targetPort is 8080 but nginx listens on containerPort 80. That is mistake 2: fixing only the selector gives endpoints but traffic still fails."
+    },
+    {
+      "cmd": "k edit svc web-svc",
+      "explain": "Fix both fields in one edit: app: web-frontend and targetPort: 80, then :wq. k edit avoids the resourceVersion/uid/status conflicts of re-applying get -o yaml output."
+    },
+    {
+      "cmd": "k get ep web-svc",
+      "explain": "Three IP:80 entries prove the selector matches and the port is right."
+    },
+    {
+      "cmd": "k get ep web-svc --no-headers | awk '{print $2}' > /opt/course/1/endpoints.txt\ncat /opt/course/1/endpoints.txt",
+      "explain": "--no-headers drops the header row; awk keeps column 2 verbatim. The deprecation Warning goes to stderr, so it never enters the file."
+    },
+    {
+      "cmd": "k run tmp-curl --image=nginx:1.27-alpine\nk exec tmp-curl -- curl -s web-svc:80 > /opt/course/1/response.html\nhead -4 /opt/course/1/response.html",
+      "explain": "Service names resolve only inside the cluster. k exec runs curl in the Pod; the > is read by the node's shell, so the file lands on the node."
+    },
+    {
+      "cmd": "k delete pod tmp-curl --force --grace-period=0",
+      "explain": "The task requires tmp-curl to be gone. Every option needs its -- prefix; without it kubectl treats the word as another Pod name."
+    }
+  ],
+  "lessons": [
+    "Service reaches no Pods: compare selector with --show-labels, and targetPort with containerPort.",
+    "Fix with k edit, every wrong field in one pass.",
+    "k get ep shows IP:port entries means it is fixed.",
+    "'Exactly as shown' means copy the column with --no-headers | awk, never reformat.",
+    "Service names only resolve inside Pods: k exec <pod> -- curl ..., with the > on the node.",
+    "Temporary Pods get deleted at the end."
+  ],
+  "commonMistakes": [
+    "Forgetting -n / not setting the namespace, so commands hit default.",
+    "Fixing only the selector and leaving targetPort 8080.",
+    "Applying get -o yaml output that still has resourceVersion/uid/status (Conflict), then delete/recreate loops.",
+    "Running curl on the node instead of in the Pod: empty response file.",
+    "Writing bare IPs one per line instead of the ENDPOINTS column.",
+    "Leaving tmp-curl running.",
+    "Typing grace-period=0 without -- (kubectl reads it as a Pod name)."
+  ]
+}

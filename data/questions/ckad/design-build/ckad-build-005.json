@@ -1,0 +1,120 @@
+{
+  "id": "ckad-build-005",
+  "exam": "CKAD",
+  "domain": "Design and Build",
+  "topic": "Static PersistentVolume, manually bound PVC and a Pod that writes through it",
+  "set": 3,
+  "taskInSet": 5,
+  "weightPercent": 8,
+  "capMinutes": 10,
+  "kind": "build",
+  "context": "k8s-build",
+  "namespace": "magpie",
+  "tags": [
+    "persistentvolume",
+    "persistentvolumeclaim",
+    "hostPath",
+    "static-binding",
+    "storageClassName-empty",
+    "accessModes",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "pv-pvc-binding-rules",
+    "storageclassname-empty-disables-dynamic-provisioning",
+    "pvc-capacity-is-the-pv-capacity"
+  ],
+  "setup": "kubectl config use-context k8s-build\nkubectl create ns magpie 2>/dev/null\nkubectl label ns magpie ckad=practice --overwrite\nmkdir -p /tmp/ckad/magpie && rm -f /tmp/ckad/magpie/hello.txt\nkubectl -n magpie delete pod magpie-writer --ignore-not-found --force --grace-period=0 2>/dev/null\nkubectl -n magpie delete pvc magpie-data --ignore-not-found\nkubectl delete pv ckad-magpie-pv --ignore-not-found\nclear && echo \"Task 5 ready. Start your timer.\"",
+  "situation": "Team magpie has a directory on the node, /tmp/ckad/magpie, that must be exposed to a Pod as **pre-provisioned storage**. The cluster has a default StorageClass, but this volume must be **bound statically**, without dynamic provisioning.",
+  "requirements": [
+    {
+      "title": "Create the PersistentVolume",
+      "text": "Create a PersistentVolume named ckad-magpie-pv with capacity `500Mi`, access mode `ReadWriteOnce`, reclaim policy `Retain`, backed by `hostPath` /tmp/ckad/magpie, and labelled `ckad=practice`.",
+      "warn": "The PV must **not** reference any StorageClass (`storageClassName` unset or empty)."
+    },
+    {
+      "title": "Create a claim that binds to it",
+      "text": "In Namespace magpie create a PersistentVolumeClaim named magpie-data requesting `300Mi` with access mode `ReadWriteOnce`. It must bind to ckad-magpie-pv and **must not** cause a dynamically provisioned volume to be created."
+    },
+    {
+      "title": "Write through the claim",
+      "text": "Create a Pod named magpie-writer with image `busybox:1.36` and command `sh -c 'echo magpie was here > /data/hello.txt; sleep 3600'` that mounts magpie-data at /data. After it runs, the file /tmp/ckad/magpie/hello.txt must exist **on the node**."
+    },
+    {
+      "title": "Record the binding",
+      "text": "Write the **VOLUME column** of `kubectl get pvc magpie-data` (the PV name the claim bound to, exactly) as one line to /opt/course/5/bound.txt, and the **CAPACITY column** of the same command, exactly as displayed, as one line to /opt/course/5/capacity.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-build", "kind": "value" },
+    { "label": "Namespace", "value": "magpie", "kind": "resource" },
+    { "label": "PersistentVolume", "value": "ckad-magpie-pv", "kind": "resource" },
+    { "label": "PVC", "value": "magpie-data", "kind": "resource" },
+    { "label": "Pod", "value": "magpie-writer", "kind": "resource" },
+    { "label": "Image", "value": "busybox:1.36", "kind": "value" },
+    { "label": "hostPath", "value": "/tmp/ckad/magpie", "kind": "path" },
+    { "label": "Mount path", "value": "/data", "kind": "path" },
+    { "label": "File 1", "value": "/opt/course/5/bound.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/5/capacity.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- pv: capacity accessModes sc reclaim hostPath phase claimRef label\"; kubectl get pv ckad-magpie-pv -o jsonpath='{.spec.capacity.storage} {.spec.accessModes} sc={.spec.storageClassName} {.spec.persistentVolumeReclaimPolicy} {.spec.hostPath.path} {.status.phase} {.spec.claimRef.namespace}/{.spec.claimRef.name} ckad={.metadata.labels.ckad}{\"\\n\"}'\necho \"--- pvc: phase volume request capacity sc accessModes\"; kubectl -n magpie get pvc magpie-data -o jsonpath='{.status.phase} {.spec.volumeName} req={.spec.resources.requests.storage} cap={.status.capacity.storage} sc={.spec.storageClassName} {.spec.accessModes}{\"\\n\"}'\necho \"--- no dynamic PV for magpie\"; kubectl get pv -o jsonpath='{range .items[?(@.spec.claimRef.namespace==\"magpie\")]}{.metadata.name}{\"\\n\"}{end}'\necho \"--- pod: phase image claim mountPath\"; kubectl -n magpie get pod magpie-writer -o jsonpath='{.status.phase} {.spec.containers[0].image} {.spec.volumes[*].persistentVolumeClaim.claimName} {.spec.containers[0].volumeMounts[*].mountPath}{\"\\n\"}'\necho \"--- file on node\"; cat /tmp/ckad/magpie/hello.txt\necho \"--- bound.txt\"; cat -A /opt/course/5/bound.txt\necho \"--- capacity.txt\"; cat -A /opt/course/5/capacity.txt",
+  "passCriteria": [
+    "context: k8s-build",
+    "pv: 500Mi [\"ReadWriteOnce\"] sc= Retain /tmp/ckad/magpie Bound magpie/magpie-data ckad=practice",
+    "pvc: Bound ckad-magpie-pv req=300Mi cap=500Mi sc= [\"ReadWriteOnce\"]",
+    "no dynamic PV for magpie: exactly one line, ckad-magpie-pv (no pvc-xxxx volume)",
+    "pod: Running busybox:1.36 magpie-data /data",
+    "file on node: magpie was here",
+    "bound.txt: ckad-magpie-pv$",
+    "capacity.txt: 500Mi$ (the PV's size, not the 300Mi requested)"
+  ],
+  "method": "Static binding is a matching game: the control plane pairs a claim with a PV whose accessModes include the claim's, whose capacity is at least the request, and whose storageClassName is identical. On a cluster with a default StorageClass, a claim that omits storageClassName is silently given the default class and goes looking for dynamic storage instead, so the claim must say storageClassName: \"\" explicitly to match a class-less PV. There is no imperative command for PV or PVC; copy the manifests from the kubernetes.io persistent volumes page and adjust. Once bound, the claim reports the PV's capacity, not what it asked for.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-build\nk config set-context --current --namespace=magpie",
+      "explain": "Context and namespace. PVs are cluster-scoped so the namespace only matters for the PVC and the Pod, but setting it now avoids the classic -n slip later."
+    },
+    {
+      "cmd": "cat <<'EOF' > /opt/course/5/pv.yaml\napiVersion: v1\nkind: PersistentVolume\nmetadata:\n  name: ckad-magpie-pv\n  labels:\n    ckad: practice\nspec:\n  capacity:\n    storage: 500Mi\n  accessModes:\n  - ReadWriteOnce\n  persistentVolumeReclaimPolicy: Retain\n  hostPath:\n    path: /tmp/ckad/magpie\n    type: DirectoryOrCreate\nEOF\nk apply -f /opt/course/5/pv.yaml\nk get pv ckad-magpie-pv",
+      "explain": "PVs have no kubectl create generator, so write the manifest (the docs page 'Configure a Pod to Use a PersistentVolume for Storage' has this exact shape). No storageClassName means the PV belongs to no class. type: DirectoryOrCreate is optional insurance. Right after creation STATUS is Available."
+    },
+    {
+      "cmd": "cat <<'EOF' > /opt/course/5/pvc.yaml\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: magpie-data\n  namespace: magpie\nspec:\n  storageClassName: \"\"\n  accessModes:\n  - ReadWriteOnce\n  resources:\n    requests:\n      storage: 300Mi\nEOF\nk apply -f /opt/course/5/pvc.yaml\nk get pvc",
+      "explain": "storageClassName: \"\" is the whole trick. Without it the DefaultStorageClass admission plugin stamps local-path onto the claim, which then waits for dynamic provisioning and never looks at your PV. With the empty string the binder matches class-less PVs: ReadWriteOnce is offered, 500Mi >= 300Mi, so the claim shows Bound to ckad-magpie-pv within a second or two."
+    },
+    {
+      "cmd": "k run magpie-writer --image=busybox:1.36 $do -- sh -c 'echo magpie was here > /data/hello.txt; sleep 3600' > /opt/course/5/pod.yaml\nvim /opt/course/5/pod.yaml",
+      "explain": "Generate the Pod skeleton, then add a volumes entry of type persistentVolumeClaim with claimName magpie-data and a volumeMount at /data on the container. The finished file follows."
+    },
+    {
+      "cmd": "cat <<'EOF' > /opt/course/5/pod.yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: magpie-writer\n  namespace: magpie\n  labels:\n    run: magpie-writer\nspec:\n  containers:\n  - name: magpie-writer\n    image: busybox:1.36\n    command: [\"sh\", \"-c\", \"echo magpie was here > /data/hello.txt; sleep 3600\"]\n    volumeMounts:\n    - name: data\n      mountPath: /data\n  volumes:\n  - name: data\n    persistentVolumeClaim:\n      claimName: magpie-data\nEOF\nk apply -f /opt/course/5/pod.yaml\nk get pod magpie-writer -w",
+      "explain": "The Pod references the claim by name; the kubelet resolves claim -> PV -> hostPath and bind-mounts the node directory at /data. The sleep keeps the Pod Running so it can be graded. Ctrl-C the watch once it is Running."
+    },
+    {
+      "cmd": "cat /tmp/ckad/magpie/hello.txt",
+      "explain": "You are on the node, so the hostPath directory is visible directly. The file proves the write went through claim and PV to the host directory."
+    },
+    {
+      "cmd": "k get pvc magpie-data --no-headers | awk '{print $3}' > /opt/course/5/bound.txt\nk get pvc magpie-data --no-headers | awk '{print $4}' > /opt/course/5/capacity.txt\ncat -A /opt/course/5/bound.txt /opt/course/5/capacity.txt",
+      "explain": "Columns of k get pvc are NAME STATUS VOLUME CAPACITY ACCESS MODES ...; --no-headers plus awk copies columns 3 and 4 verbatim. CAPACITY reads 500Mi because a bound claim takes on the whole PV; typing 300Mi from the request would be wrong."
+    }
+  ],
+  "lessons": [
+    "Static binding matches accessModes, capacity (PV >= request) and storageClassName exactly; one mismatch leaves the claim Pending forever.",
+    "On a cluster with a default StorageClass, a PVC must set storageClassName: \"\" to bind to a class-less PV; omitting it means dynamic provisioning.",
+    "No generator exists for PV/PVC: keep the docs page open and copy the manifest shape.",
+    "A bound PVC reports the PV's capacity, not its own request.",
+    "hostPath on a single node is fine for drills; you can verify the write from the node shell.",
+    "Copy requested columns with --no-headers | awk, never retype them."
+  ],
+  "commonMistakes": [
+    "Leaving storageClassName off the PVC so k3s creates a pvc-xxxx local-path volume (or waits for a consumer) and ckad-magpie-pv stays Available.",
+    "Requesting more than the PV offers (e.g. 1Gi) or a different access mode (ReadWriteMany), so the PVC never binds.",
+    "Forgetting the ckad=practice label on the PV, which ckad-reset then cannot clean up.",
+    "Forgetting -n magpie for the PVC so the Pod in magpie cannot find the claim.",
+    "Writing 300Mi to capacity.txt because that is what you requested.",
+    "Mounting the volume without a matching volumes entry (or with a different name) and getting 'volumeMounts[0].name: Not found'.",
+    "Applying a get -o yaml dump of the PVC after a failed first try and hitting the immutable-spec or resourceVersion Conflict error instead of deleting and recreating it."
+  ]
+}

@@ -1,0 +1,128 @@
+{
+  "id": "ckad-net-009",
+  "exam": "CKAD",
+  "domain": "Services and Networking",
+  "topic": "Service without a selector and an ExternalName Service",
+  "set": 6,
+  "taskInSet": 4,
+  "weightPercent": 8,
+  "capMinutes": 10,
+  "kind": "build",
+  "context": "k8s-net",
+  "namespace": "pluto",
+  "tags": [
+    "service",
+    "endpointslice",
+    "selectorless-service",
+    "externalname",
+    "dns",
+    "nslookup",
+    "wget",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "service-without-selector-and-endpointslice",
+    "externalname-service-dns-cname",
+    "cluster-dns-resolves-only-inside-pods"
+  ],
+  "setup": "kubectl config use-context k8s-net\nkubectl create ns pluto 2>/dev/null\nkubectl label ns pluto ckad=practice --overwrite\nkubectl -n pluto run legacy --image=registry.k8s.io/e2e-test-images/agnhost:2.47 --labels=kind=legacy -- netexec --http-port=9000\nkubectl -n pluto run client --image=busybox:1.36 --command -- sleep 86400\nkubectl -n pluto wait pod --all --for=condition=Ready --timeout=120s\nclear && echo \"Set 6 Task 4 ready. Start your timer.\"",
+  "situation": "Namespace pluto runs a hand-made Pod legacy that serves HTTP on port 9000. Its owners refuse any label changes, yet the team wants a normal Service name in front of it, plus an in-cluster alias for the Kubernetes API server.",
+  "requirements": [
+    {
+      "title": "Service with manual endpoints",
+      "text": "Create a Service legacy-svc of type `ClusterIP` on port `9000` with **no selector**. Create an EndpointSlice legacy-svc-1 with addressType `IPv4`, the label `kubernetes.io/service-name: legacy-svc`, **one endpoint address equal to the IP of Pod legacy**, and one port `9000` protocol `TCP`, so that running `wget -qO- http://legacy-svc:9000/hostname` **inside Pod client** returns `legacy`.",
+      "warn": "**Do not add or change labels** on Pod legacy, and do not recreate it."
+    },
+    {
+      "title": "ExternalName alias",
+      "text": "Create a Service kube-api-alias of type `ExternalName` whose externalName is `kubernetes.default.svc.cluster.local`."
+    },
+    {
+      "title": "Record the Pod IP",
+      "text": "Write the **Pod IP you used** in the EndpointSlice, **exactly** and nothing else, to /opt/course/9/ip.txt."
+    },
+    {
+      "title": "Record the CNAME",
+      "text": "From **inside Pod client** run `nslookup kube-api-alias` and write **only the line containing** `canonical name` to /opt/course/9/cname.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-net", "kind": "value" },
+    { "label": "Namespace", "value": "pluto", "kind": "resource" },
+    { "label": "Pod (backend)", "value": "legacy", "kind": "resource" },
+    { "label": "Pod (client)", "value": "client", "kind": "resource" },
+    { "label": "Service 1", "value": "legacy-svc", "kind": "resource" },
+    { "label": "EndpointSlice", "value": "legacy-svc-1", "kind": "resource" },
+    { "label": "EndpointSlice label", "value": "kubernetes.io/service-name: legacy-svc", "kind": "value" },
+    { "label": "addressType", "value": "IPv4", "kind": "value" },
+    { "label": "Port", "value": "9000", "kind": "value" },
+    { "label": "Service 2", "value": "kube-api-alias", "kind": "resource" },
+    { "label": "externalName", "value": "kubernetes.default.svc.cluster.local", "kind": "value" },
+    { "label": "Test URL", "value": "http://legacy-svc:9000/hostname", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/9/ip.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/9/cname.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- legacy-svc\"; kubectl -n pluto get svc legacy-svc -o jsonpath='{.spec.type} port={.spec.ports[0].port} selector={.spec.selector}{\"\\n\"}'\necho \"--- endpointslice legacy-svc-1\"; kubectl -n pluto get endpointslice legacy-svc-1 -o jsonpath='label={.metadata.labels.kubernetes\\.io/service-name} type={.addressType} addresses={.endpoints[*].addresses} ports={.ports[*].port} proto={.ports[*].protocol}{\"\\n\"}'\necho \"--- slices found by label\"; kubectl -n pluto get endpointslice -l kubernetes.io/service-name=legacy-svc --no-headers\necho \"--- live pod ip\"; kubectl -n pluto get pod legacy -o jsonpath='{.status.podIP}{\"\\n\"}'\necho \"--- wget from client\"; kubectl -n pluto exec client -- wget -qO- -T 5 http://legacy-svc:9000/hostname; echo\necho \"--- kube-api-alias\"; kubectl -n pluto get svc kube-api-alias -o jsonpath='{.spec.type} externalName={.spec.externalName} clusterIP={.spec.clusterIP}{\"\\n\"}'\necho \"--- ip.txt\"; cat -A /opt/course/9/ip.txt; echo; [ \"$(cat /opt/course/9/ip.txt)\" = \"$(kubectl -n pluto get pod legacy -o jsonpath='{.status.podIP}')\" ] && echo IP MATCH || echo IP MISMATCH\necho \"--- cname.txt\"; cat -A /opt/course/9/cname.txt; echo \"lines: $(wc -l < /opt/course/9/cname.txt)\"\necho \"--- legacy labels\"; kubectl -n pluto get pod legacy --show-labels --no-headers",
+  "passCriteria": [
+    "legacy-svc line: ClusterIP port=9000 selector= (empty, nothing after the = sign)",
+    "endpointslice line: label=legacy-svc type=IPv4 addresses=[\"<pod ip>\"] ports=9000 proto=TCP, and 'slices found by label' lists legacy-svc-1",
+    "wget from client prints: legacy",
+    "kube-api-alias line: ExternalName externalName=kubernetes.default.svc.cluster.local clusterIP= (empty)",
+    "ip.txt: IP MATCH, and cat -A shows only the IP (a trailing $ is fine)",
+    "cname.txt: exactly one line containing 'canonical name = kubernetes.default.svc.cluster.local', lines: 1 (or 0 if written without a trailing newline)",
+    "legacy labels: kind=legacy only"
+  ],
+  "method": "A Service without a selector gets no endpoints from the controller, so you supply them yourself: an EndpointSlice carrying the label kubernetes.io/service-name that names the Service, with the address and port to send traffic to. An ExternalName Service is a DNS CNAME only, so it has no ClusterIP and no endpoints. Everything that touches cluster DNS (wget to a Service name, nslookup) must run inside a Pod with k exec, while the file redirect stays on the node.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-net\nk config set-context --current --namespace=pluto",
+      "explain": "Switch to the task's context and make pluto the default namespace so every k command and every file you apply lands in the right place."
+    },
+    {
+      "cmd": "k get pod legacy -o wide\nk get pod legacy -o jsonpath='{.status.podIP}' > /opt/course/9/ip.txt\ncat /opt/course/9/ip.txt",
+      "explain": "-o wide shows the Pod IP; the jsonpath writes exactly that IP to the answer file with nothing else. Writing it first means the EndpointSlice can reuse the file, so both always hold the same value."
+    },
+    {
+      "cmd": "k create svc clusterip legacy-svc --tcp=9000:9000 $do > 9-svc.yaml\nvim 9-svc.yaml",
+      "explain": "The generator gives a ClusterIP Service on port 9000, but it also adds selector: app: legacy-svc and names the port \"9000\". In vim delete the two selector lines (dd on selector: and on app:) and the name: \"9000\" line, leaving port and targetPort. The port must be unnamed because a Service port name has to match the EndpointSlice port name, and an unnamed slice port matches only an unnamed Service port."
+    },
+    {
+      "cmd": "k apply -f 9-svc.yaml\nk get svc legacy-svc -o yaml | grep -A2 selector",
+      "explain": "Apply and confirm that no selector field exists; grep printing nothing is what you want. The Service now has a ClusterIP and a DNS name but zero endpoints until you add the slice."
+    },
+    {
+      "cmd": "cat <<EOF > 9-eps.yaml\napiVersion: discovery.k8s.io/v1\nkind: EndpointSlice\nmetadata:\n  name: legacy-svc-1\n  labels:\n    kubernetes.io/service-name: legacy-svc\naddressType: IPv4\nports:\n- protocol: TCP\n  port: 9000\nendpoints:\n- addresses:\n  - \"$(cat /opt/course/9/ip.txt)\"\nEOF\nk apply -f 9-eps.yaml",
+      "explain": "There is no generator for EndpointSlice, so write it by hand (k explain endpointslice.endpoints and k explain endpointslice.ports show the fields). The unquoted EOF lets the shell paste the IP from ip.txt, so there is no typo between the two. The kubernetes.io/service-name label is what links the slice to the Service; without it kube-proxy ignores the slice completely."
+    },
+    {
+      "cmd": "k get endpointslice -l kubernetes.io/service-name=legacy-svc\nk exec client -- wget -qO- -T 5 http://legacy-svc:9000/hostname; echo",
+      "explain": "The label selector proves the slice is attached. The wget must run inside client because legacy-svc only resolves through cluster DNS; -T 5 stops it hanging forever if the wiring is wrong. agnhost netexec answers /hostname with the Pod name, so the reply is legacy."
+    },
+    {
+      "cmd": "k create svc externalname kube-api-alias --external-name kubernetes.default.svc.cluster.local\nk get svc kube-api-alias",
+      "explain": "One generator does the whole thing: type ExternalName with spec.externalName set. The get shows CLUSTER-IP <none> and EXTERNAL-IP equal to the target name, which is correct: an ExternalName Service is just a CNAME record in cluster DNS."
+    },
+    {
+      "cmd": "k exec client -- nslookup kube-api-alias | grep 'canonical name' > /opt/course/9/cname.txt\ncat /opt/course/9/cname.txt",
+      "explain": "nslookup runs inside client so the short name is completed by the Pod's search domains to kube-api-alias.pluto.svc.cluster.local. Busybox prints the CNAME as '<name> canonical name = <target>'; grep keeps only that line, and the > runs on the node, so the file lands in /opt/course/9."
+    }
+  ],
+  "lessons": [
+    "A selector-less Service is just a stable name and IP: the endpoints come from an EndpointSlice you write, linked by the kubernetes.io/service-name label.",
+    "k create svc clusterip always adds a selector and a port name; for a manual-endpoint Service delete both in vim before applying.",
+    "Port names must agree between Service ports and EndpointSlice ports; unnamed on both sides is the simplest match.",
+    "ExternalName is a DNS CNAME only: no ClusterIP, no endpoints, created in one line with k create svc externalname --external-name.",
+    "Service names and nslookup only work inside a Pod: k exec <pod> -- <cmd> with the > on the node.",
+    "When a file must hold a value exactly, generate it with jsonpath rather than retyping it, then reuse the file."
+  ],
+  "commonMistakes": [
+    "Forgetting -n / not setting the namespace, so the Service and slice land in default and client cannot resolve legacy-svc.",
+    "Leaving selector: app: legacy-svc from the generator in place, so the Service does not meet the no-selector requirement.",
+    "Forgetting the kubernetes.io/service-name label on the EndpointSlice: the object exists but the Service still has no endpoints and wget times out.",
+    "Service port named \"9000\" by the generator while the slice port is unnamed, so kube-proxy cannot pair them and traffic goes nowhere.",
+    "Running wget or nslookup on the node instead of inside client: the node has no cluster DNS, so the Service name fails to resolve.",
+    "Editing k get svc -o yaml output that still carries resourceVersion and clusterIP, applying it, then fighting Conflict and immutable-field errors with delete/recreate loops.",
+    "Writing the whole nslookup output to cname.txt instead of only the canonical name line, or copying the Pod IP by hand with a typo so ip.txt and the slice disagree."
+  ]
+}

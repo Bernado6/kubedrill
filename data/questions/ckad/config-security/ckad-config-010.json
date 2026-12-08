@@ -1,0 +1,133 @@
+{
+  "id": "ckad-config-010",
+  "exam": "CKAD",
+  "domain": "Configuration and Security",
+  "topic": "Admit a Pod under the restricted Pod Security Standard and pull from a private registry",
+  "set": 7,
+  "taskInSet": 5,
+  "weightPercent": 8,
+  "capMinutes": 10,
+  "kind": "fix-the-broken-thing",
+  "context": "k8s-config",
+  "namespace": "zinc",
+  "tags": [
+    "pod-security-admission",
+    "restricted",
+    "securityContext",
+    "seccompProfile",
+    "capabilities",
+    "docker-registry-secret",
+    "imagePullSecrets",
+    "serviceaccount",
+    "patch",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "pod-security-standards-restricted-checklist",
+    "pod-securitycontext-is-immutable",
+    "imagepullsecrets-through-the-serviceaccount"
+  ],
+  "setup": "kubectl config use-context k8s-config\nkubectl create ns zinc 2>/dev/null\nkubectl label ns zinc ckad=practice pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/enforce-version=latest --overwrite\nkubectl -n zinc delete pod auditor --ignore-not-found --force --grace-period=0\nkubectl -n zinc delete sa auditor-sa --ignore-not-found\nkubectl -n zinc delete secret regcred --ignore-not-found\nmkdir -p /opt/course/10\nrm -f /opt/course/10/violations.txt /opt/course/10/pullsecret.txt\ncat > /opt/course/10/auditor.yaml <<'YAML'\napiVersion: v1\nkind: Pod\nmetadata:\n  name: auditor\n  namespace: zinc\n  labels:\n    app: auditor\nspec:\n  containers:\n  - name: auditor\n    image: nginxinc/nginx-unprivileged:1.27-alpine\n    ports:\n    - containerPort: 8080\nYAML\nclear && echo \"Task 5 ready. Start your timer.\"",
+  "situation": "Namespace zinc enforces the **restricted** Pod Security Standard. A colleague left the manifest /opt/course/10/auditor.yaml for Pod auditor, but `kubectl apply` **refuses it**. The team also wants the Pod to run as a ServiceAccount that carries the pull credentials for the private registry `registry.example.com`.",
+  "requirements": [
+    {
+      "title": "Record the violations",
+      "text": "Run `kubectl apply -f /opt/course/10/auditor.yaml` and read the admission error. Write the **violated field names exactly as the error lists them** (the short names before each bracket, e.g. `seccompProfile`) to /opt/course/10/violations.txt, **one per line, in the order shown**.",
+      "warn": "**Do not** change the labels of Namespace zinc."
+    },
+    {
+      "title": "Make the Pod admitted",
+      "text": "Edit /opt/course/10/auditor.yaml so that Pod auditor is **admitted** by Pod Security Admission and reaches **Running** in zinc. Keep the Pod name and the container name auditor.",
+      "warn": "**Do not** change the image `nginxinc/nginx-unprivileged:1.27-alpine`."
+    },
+    {
+      "title": "Pull secret via ServiceAccount",
+      "text": "Create a **docker-registry** Secret named regcred in zinc for server `registry.example.com`, username `ci`, password `ci-P4ss-2026`, email `ci@example.com`. Create ServiceAccount auditor-sa in zinc and add regcred to its `imagePullSecrets`. Pod auditor must run as ServiceAccount auditor-sa and its `.spec.imagePullSecrets` must list regcred."
+    },
+    {
+      "title": "Record the pull secret",
+      "text": "Write the output of `kubectl -n zinc get sa auditor-sa -o jsonpath='{.imagePullSecrets[*].name}'` to /opt/course/10/pullsecret.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-config", "kind": "value" },
+    { "label": "Namespace", "value": "zinc", "kind": "resource" },
+    { "label": "Pod", "value": "auditor", "kind": "resource" },
+    { "label": "Image", "value": "nginxinc/nginx-unprivileged:1.27-alpine", "kind": "value" },
+    { "label": "Manifest", "value": "/opt/course/10/auditor.yaml", "kind": "path" },
+    { "label": "Secret", "value": "regcred", "kind": "resource" },
+    { "label": "Registry", "value": "registry.example.com", "kind": "value" },
+    { "label": "Username", "value": "ci", "kind": "value" },
+    { "label": "Password", "value": "ci-P4ss-2026", "kind": "value" },
+    { "label": "Email", "value": "ci@example.com", "kind": "value" },
+    { "label": "ServiceAccount", "value": "auditor-sa", "kind": "resource" },
+    { "label": "File 1", "value": "/opt/course/10/violations.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/10/pullsecret.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- namespace labels\"; kubectl get ns zinc -o jsonpath='{.metadata.labels.pod-security\\.kubernetes\\.io/enforce} {.metadata.labels.pod-security\\.kubernetes\\.io/enforce-version}{\"\\n\"}'\necho \"--- violations.txt\"; cat -A /opt/course/10/violations.txt\necho \"--- pod\"; kubectl -n zinc get pod auditor -o jsonpath='{.status.phase} {.spec.containers[0].name} {.spec.containers[0].image} sa={.spec.serviceAccountName} pullSecrets={.spec.imagePullSecrets[*].name}{\"\\n\"}'\necho \"--- pod securityContext\"; kubectl -n zinc get pod auditor -o jsonpath='pod={.spec.securityContext} container={.spec.containers[0].securityContext}{\"\\n\"}'\necho \"--- secret type\"; kubectl -n zinc get secret regcred -o jsonpath='{.type}{\"\\n\"}'\necho \"--- secret contents\"; kubectl -n zinc get secret regcred -o jsonpath='{.data.\\.dockerconfigjson}' | base64 -d; echo\necho \"--- serviceaccount pull secrets\"; kubectl -n zinc get sa auditor-sa -o jsonpath='{.imagePullSecrets[*].name}{\"\\n\"}'\necho \"--- pullsecret.txt\"; cat -A /opt/course/10/pullsecret.txt; echo",
+  "passCriteria": [
+    "namespace labels: restricted latest (unchanged)",
+    "violations.txt: four lines, each ending in $: allowPrivilegeEscalation != false$, unrestricted capabilities$, runAsNonRoot != true$, seccompProfile$, in that order",
+    "pod: Running auditor nginxinc/nginx-unprivileged:1.27-alpine sa=auditor-sa pullSecrets=regcred",
+    "pod securityContext: runAsNonRoot true and seccompProfile type RuntimeDefault at pod or container level; container has allowPrivilegeEscalation false and capabilities drop [\"ALL\"]",
+    "secret type: kubernetes.io/dockerconfigjson",
+    "secret contents: {\"auths\":{\"registry.example.com\":{\"username\":\"ci\",\"password\":\"ci-P4ss-2026\",\"email\":\"ci@example.com\",\"auth\":\"...\"}}}",
+    "serviceaccount pull secrets: regcred",
+    "pullsecret.txt: regcred (with or without a trailing $, jsonpath prints no newline)"
+  ],
+  "method": "Pod Security Admission is a server-side admission check, so a client dry-run says nothing and the real apply is refused with one message that lists every violation at once: treat it as a checklist, not as four separate failures. Record the names first, because once the Pod is admitted the message is gone. The restricted level wants runAsNonRoot and seccompProfile RuntimeDefault (pod or container level) plus allowPrivilegeEscalation false and capabilities drop ALL (container level only); the unprivileged image already runs as UID 101 so runAsNonRoot passes at start time. Because securityContext is immutable on a Pod, fix the file before the Pod exists rather than planning to edit it afterwards. For the registry side, k create secret docker-registry writes the dockerconfigjson shape for you, and attaching it to the ServiceAccount means every Pod created later under that SA inherits it in .spec.imagePullSecrets through the ServiceAccount admission plugin, so set up SA and Secret before the Pod. Note the image still comes from Docker Hub, so the pull secret is never exercised here; the grade is on the wiring, not on a private pull.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-config\nk config set-context --current --namespace=zinc",
+      "explain": "Switch context and default to zinc; the Secret, ServiceAccount and Pod all belong there, and the PSA labels sit on this Namespace."
+    },
+    {
+      "cmd": "k apply -f /opt/course/10/auditor.yaml",
+      "explain": "The apply is refused: pods \"auditor\" is forbidden: violates PodSecurity \"restricted:latest\": allowPrivilegeEscalation != false (container \"auditor\" must set securityContext.allowPrivilegeEscalation=false), unrestricted capabilities (container \"auditor\" must set securityContext.capabilities.drop=[\"ALL\"]), runAsNonRoot != true (pod or container \"auditor\" must set securityContext.runAsNonRoot=true), seccompProfile (pod or container \"auditor\" must set securityContext.seccompProfile.type to \"RuntimeDefault\" or \"Localhost\"). Every violation is listed in one go, each with the field to set and whether it may live at pod or container level. No Pod exists after this command."
+    },
+    {
+      "cmd": "vim /opt/course/10/violations.txt\ncat -A /opt/course/10/violations.txt",
+      "explain": "Type the four short names, one per line, in the order of the message:\nallowPrivilegeEscalation != false\nunrestricted capabilities\nrunAsNonRoot != true\nseccompProfile\nvim ends every line with a newline, so cat -A shows four lines each ending in $. Do this before fixing the manifest: once the Pod is admitted the error can no longer be reproduced without deleting it."
+    },
+    {
+      "cmd": "k create secret docker-registry regcred --docker-server=registry.example.com --docker-username=ci --docker-password=ci-P4ss-2026 --docker-email=ci@example.com",
+      "explain": "docker-registry is a Secret type with a fixed shape: type kubernetes.io/dockerconfigjson and one key .dockerconfigjson holding the auths map for the server. The four --docker-* flags build it; writing the JSON by hand is slower and error-prone."
+    },
+    {
+      "cmd": "k create sa auditor-sa\nk patch sa auditor-sa -p '{\"imagePullSecrets\":[{\"name\":\"regcred\"}]}'\nk get sa auditor-sa -o yaml",
+      "explain": "imagePullSecrets on a ServiceAccount is a top-level list of {name}, not under spec (a ServiceAccount has no spec). k patch with a small JSON merge patch adds it in one line; k edit sa auditor-sa and adding the two lines at the end works too. Doing this before the Pod exists matters: the ServiceAccount admission plugin copies the SA's imagePullSecrets into a Pod only at Pod creation."
+    },
+    {
+      "cmd": "vim /opt/course/10/auditor.yaml",
+      "explain": "Add the ServiceAccount and the four fields the message asked for:\nspec:\n  serviceAccountName: auditor-sa\n  securityContext:\n    runAsNonRoot: true\n    seccompProfile:\n      type: RuntimeDefault\n  containers:\n  - name: auditor\n    image: nginxinc/nginx-unprivileged:1.27-alpine\n    ports:\n    - containerPort: 8080\n    securityContext:\n      allowPrivilegeEscalation: false\n      capabilities:\n        drop: [\"ALL\"]\nrunAsNonRoot and seccompProfile may sit at pod or container level; allowPrivilegeEscalation and capabilities exist only on the container. The image is untouched: nginx-unprivileged runs as 101 and listens on 8080, so runAsNonRoot passes at start time and the Pod reaches Running."
+    },
+    {
+      "cmd": "k apply -f /opt/course/10/auditor.yaml\nk get pod auditor -o jsonpath='{.status.phase} {.spec.serviceAccountName} {.spec.imagePullSecrets[*].name}{\"\\n\"}'",
+      "explain": "A fresh create, not an edit, so the immutable securityContext is no problem. The read-back shows Running auditor-sa regcred: the pull secret arrived on the Pod through the SA even though the manifest never mentioned it. The image is still pulled from Docker Hub, so the credential is carried but not used."
+    },
+    {
+      "cmd": "k get sa auditor-sa -o jsonpath='{.imagePullSecrets[*].name}' > /opt/course/10/pullsecret.txt\ncat -A /opt/course/10/pullsecret.txt; echo",
+      "explain": "The exact command the task quotes, redirected on the node. jsonpath prints no trailing newline, so cat -A shows regcred with no $; that is fine because the file holds the command's output byte for byte. The trailing echo only tidies the prompt."
+    }
+  ],
+  "lessons": [
+    "PSA rejects at admission with one message listing every violation and where each field may live: read it once, fix all four, apply once.",
+    "restricted needs runAsNonRoot true and seccompProfile RuntimeDefault (pod or container), plus allowPrivilegeEscalation false and capabilities drop ALL (container only).",
+    "Client dry-run never shows PSA errors; only the real create does. Capture volatile evidence (the error text) before the fix removes it.",
+    "A Pod's securityContext is immutable: fix the manifest before the Pod exists; a wrongly created bare Pod needs k replace --force -f, not k edit.",
+    "k create secret docker-registry builds the kubernetes.io/dockerconfigjson Secret from four --docker-* flags.",
+    "imagePullSecrets on a ServiceAccount is top-level (no spec); Pods created afterwards under that SA inherit it in .spec.imagePullSecrets. Order: Secret, SA, then Pod."
+  ],
+  "commonMistakes": [
+    "Adding only runAsNonRoot and retrying three times instead of reading the whole PSA message once.",
+    "Writing the long bracketed explanations or the whole error line to violations.txt instead of the four short names, or changing their order.",
+    "Fixing the manifest first and then trying to reproduce the error for violations.txt, which now needs the admitted Pod deleted.",
+    "Putting allowPrivilegeEscalation or capabilities under the pod-level securityContext, where they are not valid fields, and getting a validation error.",
+    "Loosening the Namespace labels to baseline to get the Pod admitted, which the task forbids.",
+    "Creating a generic Secret with --from-literal=username=ci instead of a docker-registry Secret, so the type is Opaque and no .dockerconfigjson key exists.",
+    "Writing imagePullSecrets under spec: in the ServiceAccount, or as a plain string list, so the patch is rejected or silently ignored.",
+    "Creating the Pod before patching the ServiceAccount, so the Pod has no imagePullSecrets; delete it and re-apply the file.",
+    "Working in default because the namespace was never set, so the Pod is admitted there (no PSA labels) and the task Namespace stays empty."
+  ]
+}

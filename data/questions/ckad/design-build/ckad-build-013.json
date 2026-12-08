@@ -1,0 +1,124 @@
+{
+  "id": "ckad-build-013",
+  "exam": "CKAD",
+  "domain": "Design and Build",
+  "topic": "Turn a running Pod into a Deployment without losing its spec",
+  "set": 13,
+  "taskInSet": 3,
+  "weightPercent": 6,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-build",
+  "namespace": "oriole",
+  "tags": [
+    "deployment",
+    "pod-to-deployment",
+    "pod-template",
+    "selector",
+    "endpoints",
+    "configmap-volume",
+    "stale-yaml",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "pod-template-vs-pod-object",
+    "deployment-selector-must-match-template-labels",
+    "service-endpoints-follow-labels-not-owners"
+  ],
+  "setup": "kubectl config use-context k8s-build\nkubectl create ns oriole 2>/dev/null\nkubectl label ns oriole ckad=practice --overwrite\nkubectl -n oriole delete deploy legacy-api --ignore-not-found\nkubectl -n oriole delete pod legacy-api --ignore-not-found --force --grace-period=0 2>/dev/null\nkubectl -n oriole delete svc legacy-api --ignore-not-found\nkubectl -n oriole create configmap api-conf --from-literal=app.conf='mode=prod' --dry-run=client -o yaml | kubectl apply -f -\nkubectl apply -f - <<'YAML'\napiVersion: v1\nkind: Pod\nmetadata:\n  name: legacy-api\n  namespace: oriole\n  labels:\n    app: legacy-api\n    tier: api\nspec:\n  containers:\n  - name: api\n    image: nginx:1.27-alpine\n    ports:\n    - containerPort: 80\n    env:\n    - name: MODE\n      value: prod\n    resources:\n      requests:\n        cpu: 100m\n    volumeMounts:\n    - name: conf\n      mountPath: /etc/api\n  volumes:\n  - name: conf\n    configMap:\n      name: api-conf\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: legacy-api\n  namespace: oriole\nspec:\n  selector:\n    app: legacy-api\n    tier: api\n  ports:\n  - port: 80\n    targetPort: 80\nYAML\nkubectl -n oriole wait --for=condition=Ready pod/legacy-api --timeout=120s\nclear && echo \"Set 13 Task 3 ready. Start your timer.\"",
+  "situation": "Namespace oriole runs a **bare Pod** named legacy-api behind Service legacy-api. It was hand-crafted long ago and nobody has its YAML. The team wants it managed by a Deployment with two replicas, **without any downtime** for the Service.",
+  "requirements": [
+    {
+      "title": "Create the Deployment",
+      "text": "In Namespace oriole create a Deployment named legacy-api with **2 replicas** whose Pod template reproduces the running Pod **exactly**: labels `app=legacy-api` and `tier=api`, container named `api` with image `nginx:1.27-alpine`, the same env, the same resource requests, and the same ConfigMap volume and mount (api-conf at /etc/api).",
+      "warn": "Do **not** change ConfigMap api-conf or Service legacy-api. The template must carry **no leftovers** from the live Pod (no `nodeName`, no `metadata.name`, no `uid` or `resourceVersion`)."
+    },
+    {
+      "title": "Retire the bare Pod with no gap",
+      "text": "Delete the bare Pod legacy-api **only after** the Deployment reports **Available** with 2 ready replicas. When you finish, the bare Pod must be gone and Service legacy-api must have exactly the Deployment's Pods as endpoints.",
+      "warn": "Service legacy-api must **never have zero endpoints** at any moment during the task."
+    },
+    {
+      "title": "Record the env",
+      "text": "Save the output of `kubectl get deploy legacy-api -o jsonpath='{.spec.template.spec.containers[0].env[0].name}={.spec.template.spec.containers[0].env[0].value}'` to /opt/course/13/env.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-build", "kind": "value" },
+    { "label": "Namespace", "value": "oriole", "kind": "resource" },
+    { "label": "Bare Pod", "value": "legacy-api", "kind": "resource" },
+    { "label": "Deployment", "value": "legacy-api", "kind": "resource" },
+    { "label": "Service", "value": "legacy-api", "kind": "resource" },
+    { "label": "ConfigMap", "value": "api-conf", "kind": "resource" },
+    { "label": "Container", "value": "api", "kind": "resource" },
+    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Labels", "value": "app=legacy-api,tier=api", "kind": "value" },
+    { "label": "Mount path", "value": "/etc/api", "kind": "value" },
+    { "label": "File", "value": "/opt/course/13/env.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- deploy: replicas ready available\"; kubectl -n oriole get deploy legacy-api -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.status.availableReplicas}{\"\\n\"}'\necho \"--- selector / template labels\"; kubectl -n oriole get deploy legacy-api -o jsonpath='{.spec.selector.matchLabels} / {.spec.template.metadata.labels}{\"\\n\"}'\necho \"--- template container: name image env\"; kubectl -n oriole get deploy legacy-api -o jsonpath='{.spec.template.spec.containers[0].name} {.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].env}{\"\\n\"}'\necho \"--- template requests / mounts / volumes\"; kubectl -n oriole get deploy legacy-api -o jsonpath='{.spec.template.spec.containers[0].resources.requests} / {range .spec.template.spec.containers[0].volumeMounts[*]}{.name}:{.mountPath} {end}/ {range .spec.template.spec.volumes[*]}{.name}={.configMap.name} {end}{\"\\n\"}'\necho \"--- template leftovers (all must be empty)\"; kubectl -n oriole get deploy legacy-api -o jsonpath='nodeName={.spec.template.spec.nodeName} name={.spec.template.metadata.name} uid={.spec.template.metadata.uid} rv={.spec.template.metadata.resourceVersion} ts={.spec.template.metadata.creationTimestamp}{\"\\n\"}'\necho \"--- pods with app=legacy-api: name ready status owner\"; kubectl -n oriole get pods -l app=legacy-api --no-headers -o custom-columns='NAME:.metadata.name,READY:.status.containerStatuses[0].ready,PHASE:.status.phase,OWNER:.metadata.ownerReferences[0].kind'\necho \"--- bare pod (must be NotFound)\"; kubectl -n oriole get pod legacy-api\necho \"--- service endpoints count\"; kubectl -n oriole get ep legacy-api -o jsonpath='{.subsets[*].addresses[*].ip}{\"\\n\"}' | wc -w\necho \"--- order evidence: deploy Available since / bare pod Killing event time\"; kubectl -n oriole get deploy legacy-api -o jsonpath='{.status.conditions[?(@.type==\"Available\")].lastTransitionTime}{\"\\n\"}'; kubectl -n oriole get events --field-selector involvedObject.kind=Pod,involvedObject.name=legacy-api,reason=Killing -o jsonpath='{.items[*].lastTimestamp}{\"\\n\"}'\necho \"--- configmap untouched\"; kubectl -n oriole get cm api-conf -o jsonpath='{.data}{\"\\n\"}'\necho \"--- env.txt\"; cat -A /opt/course/13/env.txt; echo",
+  "passCriteria": [
+    "context: k8s-build",
+    "deploy: 2 2 2",
+    "selector / template labels: both contain app:legacy-api and tier:api, e.g. {\"app\":\"legacy-api\",\"tier\":\"api\"} / {\"app\":\"legacy-api\",\"tier\":\"api\"}",
+    "template container: api nginx:1.27-alpine [{\"name\":\"MODE\",\"value\":\"prod\"}]",
+    "template requests / mounts / volumes: {\"cpu\":\"100m\"} / conf:/etc/api / conf=api-conf (volume and mount names may differ from conf but must match each other)",
+    "template leftovers: nodeName= name= uid= rv= ts= (every value empty)",
+    "pods with app=legacy-api: exactly two rows, both true Running ReplicaSet",
+    "bare pod: Error from server (NotFound)",
+    "service endpoints count: 2",
+    "order evidence: if a Killing timestamp is printed it must be equal to or later than the Available time (a force delete may leave no Killing event; then the two previous lines are the evidence)",
+    "configmap untouched: {\"app.conf\":\"mode=prod\"}",
+    "env.txt: MODE=prod (a trailing $ is optional: the jsonpath given in the task prints no newline)"
+  ],
+  "method": "A Deployment is a Pod spec wrapped in a template plus replicas and a selector, so the work is moving the Pod's labels, container and volumes under spec.template and nothing else. The live Pod's YAML is full of server-added fields (status, uid, resourceVersion, nodeName, creationTimestamp, the kube-api-access volume, default policies) that do not belong in a template, so the safer exam move is to generate a clean Deployment with k create deploy --dry-run and paste only the labels, env, resources, volumeMounts and volumes blocks from the Pod. The Service picks Pods by labels, not by owner, so the Deployment's Pods join the endpoints as soon as they are Ready; delete the bare Pod only once they are, and the endpoint count never touches zero.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-build\nk config set-context --current --namespace=oriole\nk get pod legacy-api --show-labels\nk get ep legacy-api",
+      "explain": "Switch to the task's context and make oriole the default namespace. The Pod shows its two labels and the Service currently has one endpoint: the bare Pod. That single endpoint is what you must not lose."
+    },
+    {
+      "cmd": "k get pod legacy-api -o yaml > /opt/course/13/pod.yaml\ngrep -n -A30 'containers:' /opt/course/13/pod.yaml | head -60",
+      "explain": "Dump the Pod as a reference copy, read it, and resist the urge to apply it. Besides the blocks you want (env, resources, volumeMounts, volumes.configMap) it carries status, uid, resourceVersion, nodeName, creationTimestamp, a kube-api-access projected volume with its mount, and a dozen defaulted fields. Pasted into a template, nodeName would pin every replica to one node and metadata.name and the ids are junk; this is the stale-YAML trap wearing a Deployment hat."
+    },
+    {
+      "cmd": "k create deploy legacy-api --image=nginx:1.27-alpine --replicas=2 $do > /opt/course/13/deploy.yaml\nvim /opt/course/13/deploy.yaml",
+      "explain": "Generate a clean apps/v1 Deployment skeleton: it already has replicas, a selector app: legacy-api and a matching template label. In vim: add tier: api to both selector.matchLabels and template.metadata.labels (they must match or the create is rejected), rename the container from nginx to api, then paste the env, resources, volumeMounts and volumes blocks from pod.yaml. The finished file is in the next step."
+    },
+    {
+      "cmd": "cat <<'EOF' > /opt/course/13/deploy.yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: legacy-api\n  namespace: oriole\n  labels:\n    app: legacy-api\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: legacy-api\n      tier: api\n  template:\n    metadata:\n      labels:\n        app: legacy-api\n        tier: api\n    spec:\n      containers:\n      - name: api\n        image: nginx:1.27-alpine\n        ports:\n        - containerPort: 80\n        env:\n        - name: MODE\n          value: prod\n        resources:\n          requests:\n            cpu: 100m\n        volumeMounts:\n        - name: conf\n          mountPath: /etc/api\n      volumes:\n      - name: conf\n        configMap:\n          name: api-conf\nEOF\nk apply -f /opt/course/13/deploy.yaml",
+      "explain": "The complete file. The Pod's metadata.name has no place in the template: the ReplicaSet names its Pods. Everything the task listed sits under template.spec exactly as it was in the Pod, and the two labels appear in three places (selector, template, and implicitly on every Pod). Apply creates the Deployment, its ReplicaSet and two Pods."
+    },
+    {
+      "cmd": "k rollout status deploy legacy-api --timeout=90s\nk get ep legacy-api",
+      "explain": "rollout status returns when all 2 replicas are available. The endpoints line now shows three addresses: the bare Pod plus the two new ones, because the Service selects by the labels you copied. Check this line before deleting anything; two or more addresses means the hand-over is safe."
+    },
+    {
+      "cmd": "k delete pod legacy-api --force --grace-period=0\nk get ep legacy-api\nk get pods -l app=legacy-api",
+      "explain": "Now the bare Pod can go: the endpoint list drops from three to two and never to zero. k delete pod legacy-api removes only the bare Pod; the Deployment's Pods have hashed names and are owned by the ReplicaSet, which would recreate them anyway. Every option needs its -- prefix or kubectl reads it as another Pod name."
+    },
+    {
+      "cmd": "k get deploy legacy-api -o jsonpath='{.spec.template.spec.containers[0].env[0].name}={.spec.template.spec.containers[0].env[0].value}' > /opt/course/13/env.txt\ncat -A /opt/course/13/env.txt; echo",
+      "explain": "Run the jsonpath exactly as given in the task; the = between the two expressions is literal text. The file reads MODE=prod with no trailing newline, which is what the given command produces; do not add one and do not type the value by hand."
+    }
+  ],
+  "lessons": [
+    "A Deployment's template holds a Pod spec and labels only: metadata.name, nodeName, uid, resourceVersion, creationTimestamp and status belong to a live Pod, never to a template.",
+    "Generate the Deployment with k create deploy $do and paste the Pod's env/resources/volumeMounts/volumes blocks, instead of hand-stripping a k get -o yaml dump.",
+    "selector.matchLabels and template.metadata.labels must match exactly; add any extra label (tier=api) to both.",
+    "A Service selects by labels, not by owner: copying the labels is what makes the new Pods endpoints at once.",
+    "Zero-downtime hand-over: watch k get ep grow before you delete the old Pod, then watch it shrink to the new count.",
+    "k delete pod <name> on a bare Pod is final; the same name on a Deployment-owned Pod only triggers a replacement, so know which kind you are deleting."
+  ],
+  "commonMistakes": [
+    "Forgetting -n oriole or the set-context step, so the Deployment lands in app-build, the Service in oriole never sees its Pods and the bare Pod is deleted into an outage.",
+    "Applying the dumped Pod YAML as a template with status, uid, resourceVersion and nodeName still inside: either a rejected create or Pods pinned to one node with junk metadata (the stale-YAML trap).",
+    "Leaving metadata.name: legacy-api under template.metadata, which the API server strips or rejects, and forgetting to move the labels there.",
+    "Adding tier: api to the template labels but not to selector.matchLabels, so the create fails with 'selector does not match template labels'.",
+    "Deleting the bare Pod before k rollout status finished, so the Service has zero endpoints for a few seconds.",
+    "Keeping the generated container name nginx instead of api, or forgetting the env or the resources block, so the template no longer matches the Pod.",
+    "Writing MODE=prod by hand with a stray space or a different shape instead of running the jsonpath given in the task.",
+    "Typing grace-period=0 without -- so kubectl looks for a Pod literally named grace-period=0."
+  ]
+}

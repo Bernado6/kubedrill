@@ -1,0 +1,117 @@
+{
+  "id": "ckad-config-005",
+  "exam": "CKAD",
+  "domain": "Configuration and Security",
+  "topic": "Scale a Deployment inside a ResourceQuota",
+  "set": 2,
+  "taskInSet": 5,
+  "weightPercent": 8,
+  "capMinutes": 10,
+  "kind": "investigate",
+  "context": "k8s-config",
+  "namespace": "radon",
+  "tags": [
+    "resourcequota",
+    "requests",
+    "limits",
+    "deployment",
+    "replicaset",
+    "events",
+    "set-resources",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "resourcequota-counts-requests-at-admission",
+    "replicaset-events-explain-missing-pods",
+    "rolling-update-surge-needs-quota-headroom"
+  ],
+  "setup": "kubectl config use-context k8s-config\nkubectl create ns radon 2>/dev/null\nkubectl label ns radon ckad=practice --overwrite\nkubectl -n radon delete deploy catalog --ignore-not-found\nkubectl -n radon delete quota radon-quota --ignore-not-found\nrm -f /opt/course/5/reason.txt /opt/course/5/quota.txt\nkubectl apply -f - <<'YAML'\napiVersion: v1\nkind: ResourceQuota\nmetadata:\n  name: radon-quota\n  namespace: radon\nspec:\n  hard:\n    requests.cpu: \"1\"\n    requests.memory: 1Gi\n    pods: \"6\"\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: catalog\n  namespace: radon\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: catalog\n  template:\n    metadata:\n      labels:\n        app: catalog\n    spec:\n      containers:\n      - name: nginx\n        image: nginx:1.27-alpine\n        resources:\n          requests:\n            cpu: 400m\n            memory: 400Mi\n          limits:\n            cpu: 500m\n            memory: 500Mi\nYAML\nkubectl -n radon rollout status deploy catalog --timeout=180s\nclear && echo \"Set 2 Task 5 ready. Start your timer.\"",
+  "situation": "Namespace radon is capped by ResourceQuota radon-quota. Deployment catalog runs **2 replicas** of nginx and the team now needs **4**, but after scaling only some of the Pods ever appear.",
+  "requirements": [
+    {
+      "title": "Scale and find the reason",
+      "text": "Scale Deployment catalog to `4` replicas. Find out why only some of the Pods are created and write the **Event reason word** of the failing ReplicaSet event, exactly as shown in the REASON column, as the only line of /opt/course/5/reason.txt."
+    },
+    {
+      "title": "Make all four run",
+      "text": "Make **all 4 replicas** of catalog run by adjusting the **container resource requests** so that the total fits inside the quota.",
+      "warn": "**Do not edit or delete** ResourceQuota radon-quota. Deployment catalog **must have `replicas: 4`** when you finish."
+    },
+    {
+      "title": "Record the quota usage",
+      "text": "Write the final `requests.cpu` row of `kubectl describe quota radon-quota` as one line in the form `requests.cpu: <used>/<hard>` (for example `requests.cpu: 1/1`) to /opt/course/5/quota.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-config", "kind": "value" },
+    { "label": "Namespace", "value": "radon", "kind": "resource" },
+    { "label": "ResourceQuota", "value": "radon-quota", "kind": "resource" },
+    { "label": "Deployment", "value": "catalog", "kind": "resource" },
+    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Replicas", "value": "4", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/5/reason.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/5/quota.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- quota hard/used\"; kubectl -n radon get quota radon-quota -o jsonpath='hard={.spec.hard} used={.status.used}{\"\\n\"}'\necho \"--- quota describe row\"; kubectl -n radon describe quota radon-quota | grep '^requests.cpu'\necho \"--- deployment replicas/available\"; kubectl -n radon get deploy catalog -o jsonpath='{.spec.replicas} {.status.availableReplicas}{\"\\n\"}'\necho \"--- pods\"; kubectl -n radon get pods -l app=catalog\necho \"--- requests\"; kubectl -n radon get deploy catalog -o jsonpath='{.spec.template.spec.containers[0].resources.requests}{\"\\n\"}'\necho \"--- reason.txt\"; cat -A /opt/course/5/reason.txt\necho \"--- quota.txt\"; cat -A /opt/course/5/quota.txt",
+  "passCriteria": [
+    "quota hard unchanged: {\"pods\":\"6\",\"requests.cpu\":\"1\",\"requests.memory\":\"1Gi\"}; used requests.cpu at most 1 and requests.memory at most 1Gi",
+    "deployment: 4 4",
+    "pods: exactly four catalog Pods, all Running, none Pending or Terminating",
+    "requests: cpu at most 250m and memory at most 256Mi, e.g. {\"cpu\":\"200m\",\"memory\":\"200Mi\"}",
+    "reason.txt: FailedCreate$",
+    "quota.txt: requests.cpu: <used>/<hard> equal to the live describe row, e.g. requests.cpu: 800m/1$ with 200m requests"
+  ],
+  "method": "A ResourceQuota is enforced at admission: a Pod whose requests would push the Namespace total over hard is refused before it exists, so k get pods shows nothing wrong, only fewer Pods. The object that tried to create them is the ReplicaSet, so its Events carry the reason and the exact 'exceeded quota' message. Do the arithmetic from the quota: hard divided by replicas gives the per-Pod ceiling. Remember that a rolling update keeps the old Pods, with their old requests, while the surge Pods come up, so under a tight quota the update itself deadlocks; scale to 0, change the requests, scale back up, then read the quota's used column.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-config\nk config set-context --current --namespace=radon",
+      "explain": "Switch context and make radon the default Namespace. Quotas are per Namespace, so looking at the wrong one shows no quota at all and hides the whole problem."
+    },
+    {
+      "cmd": "k scale deploy catalog --replicas=4\nk get deploy catalog\nk get pods",
+      "explain": "The Deployment reports 2/4 and k get pods lists only two Running Pods, with no Pending ones. Pods that are Pending exist and have Events; Pods that are missing were never admitted, which points at whoever creates them."
+    },
+    {
+      "cmd": "k get events --field-selector reason=FailedCreate\nk describe quota radon-quota",
+      "explain": "The field selector pulls only the ReplicaSet's Warning events: reason FailedCreate, message 'exceeded quota: radon-quota, requested: requests.cpu=400m, used: requests.cpu=800m, limited: requests.cpu=1'. k describe rs -l app=catalog shows the same under Events. The quota confirms the other side: Used 800m of Hard 1, so a third 400m Pod does not fit."
+    },
+    {
+      "cmd": "echo FailedCreate > /opt/course/5/reason.txt\ncat -A /opt/course/5/reason.txt",
+      "explain": "One word, exactly as the REASON column shows it, with the newline echo adds. cat -A proves there is a single line and no trailing space."
+    },
+    {
+      "cmd": "k scale deploy catalog --replicas=0",
+      "explain": "The arithmetic: 1 CPU across 4 Pods means at most 250m each, and 1Gi means at most 256Mi each. But a rolling update keeps the two 400m Pods alive while it surges a new one, so with 800m already used only one new Pod fits and the rollout deadlocks at 3 Pods. Taking the Deployment to 0 frees the whole quota first; the task only requires 4 replicas at the end."
+    },
+    {
+      "cmd": "k set resources deploy catalog --requests=cpu=200m,memory=200Mi",
+      "explain": "Rewrites only the requests on the Pod template; the 500m/500Mi limits stay and are not counted by this quota anyway. 200m times 4 is 800m, under the 1 CPU hard value with headroom; 250m would also pass and fill the quota exactly. Because there are 0 replicas the new ReplicaSet is created instantly with nothing to roll."
+    },
+    {
+      "cmd": "k scale deploy catalog --replicas=4\nk rollout status deploy catalog\nk get pods",
+      "explain": "Four 200m Pods are admitted one after another, 800m in total. rollout status returns 'successfully rolled out' and k get pods shows four Running Pods from the new ReplicaSet."
+    },
+    {
+      "cmd": "k describe quota radon-quota\nk get quota radon-quota -o jsonpath='requests.cpu: {.status.used.requests\\.cpu}/{.status.hard.requests\\.cpu}{\"\\n\"}' > /opt/course/5/quota.txt\ncat -A /opt/course/5/quota.txt",
+      "explain": "describe shows the row requests.cpu 800m 1. The jsonpath reads the same values from status so nothing is retyped; the dot in requests.cpu is escaped as requests\\.cpu because a bare dot would be read as a path separator. If the escaping feels risky, echo \"requests.cpu: 800m/1\" > /opt/course/5/quota.txt from the describe output is just as valid."
+    }
+  ],
+  "lessons": [
+    "Missing Pods with nothing Pending means admission refused them: check the ReplicaSet's Events, not the Pods.",
+    "k get events --field-selector reason=FailedCreate, or k describe rs, shows the exact quota line that was exceeded.",
+    "Compare both sides: the Pod's requests and the quota's used/hard. Hard divided by replicas is the per-Pod ceiling.",
+    "A rolling update under a tight quota deadlocks because old Pods keep their old requests while surge Pods need new room; scale to 0 first or use strategy Recreate.",
+    "k set resources deploy <name> --requests=cpu=…,memory=… changes the template without opening an editor.",
+    "The quota's Used column is the proof that the final state fits; read it back with describe or jsonpath."
+  ],
+  "commonMistakes": [
+    "Forgetting the Namespace, so k get quota returns nothing and k scale changes a Deployment in default or fails with NotFound.",
+    "Looking only at the two Running Pods and declaring them healthy, never asking why the other two do not exist (one-sided inspection).",
+    "Writing the whole event line or the message text to reason.txt instead of the single word FailedCreate.",
+    "Running k set resources straight away and waiting on a rollout that is stuck at 3/4, then raising the quota to unblock it, which the task forbids.",
+    "Changing only cpu and leaving memory at 400Mi, so the fourth Pod still fails on requests.memory.",
+    "Editing a saved get -o yaml copy of the Deployment and applying it, hitting a resourceVersion Conflict after k scale changed the object.",
+    "Writing quota.txt in the describe column layout or as 800m/1 alone instead of requests.cpu: 800m/1."
+  ]
+}

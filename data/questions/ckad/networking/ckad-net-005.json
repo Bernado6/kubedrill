@@ -1,0 +1,134 @@
+{
+  "id": "ckad-net-005",
+  "exam": "CKAD",
+  "domain": "Services and Networking",
+  "topic": "Fix a NetworkPolicy: hidden allow-all policy and a wrong named port",
+  "set": 1,
+  "taskInSet": 5,
+  "weightPercent": 8,
+  "capMinutes": 10,
+  "kind": "fix-the-broken-thing",
+  "context": "k8s-net",
+  "namespace": "jupiter",
+  "tags": [
+    "networkpolicy",
+    "ingress",
+    "allow-all",
+    "named-port",
+    "additive-policies",
+    "describe",
+    "edit",
+    "debug",
+    "wget",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "networkpolicy-policies-are-additive",
+    "networkpolicy-named-ports-resolve-on-the-pod",
+    "networkpolicy-ports-are-pod-ports"
+  ],
+  "setup": "kubectl config use-context k8s-net\nkubectl create ns jupiter 2>/dev/null\nkubectl label ns jupiter ckad=practice --overwrite\nkubectl -n jupiter delete netpol db-allow-backend db-allow-all --ignore-not-found\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: db\n  namespace: jupiter\n  labels:\n    tier: db\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      tier: db\n  template:\n    metadata:\n      labels:\n        tier: db\n    spec:\n      containers:\n      - name: db\n        image: registry.k8s.io/e2e-test-images/agnhost:2.47\n        args: [\"netexec\", \"--http-port=8080\"]\n        ports:\n        - name: pg\n          containerPort: 8080\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: db\n  namespace: jupiter\nspec:\n  selector:\n    tier: db\n  ports:\n  - name: pg\n    port: 5432\n    targetPort: pg\n---\napiVersion: v1\nkind: Pod\nmetadata:\n  name: backend\n  namespace: jupiter\n  labels:\n    tier: backend\nspec:\n  containers:\n  - name: backend\n    image: busybox:1.36\n    command: [\"sleep\", \"86400\"]\n---\napiVersion: v1\nkind: Pod\nmetadata:\n  name: reporting\n  namespace: jupiter\n  labels:\n    tier: reporting\nspec:\n  containers:\n  - name: reporting\n    image: busybox:1.36\n    command: [\"sleep\", \"86400\"]\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: db-allow-all\n  namespace: jupiter\nspec:\n  podSelector:\n    matchLabels:\n      tier: db\n  policyTypes:\n  - Ingress\n  ingress:\n  - {}\n---\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: db-allow-backend\n  namespace: jupiter\nspec:\n  podSelector:\n    matchLabels:\n      tier: db\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          tier: backend\n    ports:\n    - protocol: TCP\n      port: postgres\nYAML\nkubectl -n jupiter rollout status deploy db --timeout=180s\nkubectl -n jupiter wait pod backend reporting --for=condition=Ready --timeout=120s\nclear && echo \"Task 5 ready. Start your timer.\"",
+  "situation": "In Namespace jupiter, Deployment db is exposed by Service db on port `5432`. NetworkPolicy db-allow-backend was written so that **only Pod backend** may reach the database, yet a security scan shows that Pod reporting **still reaches it**. A colleague who tried to tighten things up reports that \"as soon as you touch the other policy, backend is locked out too\", and has left the Namespace exactly as they found it.",
+  "requirements": [
+    {
+      "title": "Close the hole",
+      "text": "The db Pods must accept ingress **only from Pods labelled** `tier=backend` in Namespace jupiter. Find and remove whatever else lets traffic in: when you finish, db-allow-backend must be the **only** NetworkPolicy in the Namespace.",
+      "warn": "**Do not change** Deployment db (including its container port name), Service db, or any Pod label."
+    },
+    {
+      "title": "Fix db-allow-backend in place",
+      "text": "Correct NetworkPolicy db-allow-backend so that its single rule really allows `tier=backend` Pods to reach the **port the db container listens on**. The port may be given by its **container port name** or by its **number**. **Keep the policy name** and keep a single ingress rule.",
+      "warn": "Do not delete and recreate the policy; edit it in place."
+    },
+    {
+      "title": "Prove both directions",
+      "text": "From Pod backend, `wget -qO- -T 3 http://db:5432/hostname` **must succeed**. From Pod reporting, the same command **must fail** (time out)."
+    },
+    {
+      "title": "Record what was wrong",
+      "text": "Write exactly **two lines** to /opt/course/5/fix.txt. Line 1: `deleted: <name>` with the name of the NetworkPolicy you removed. Line 2: the field you corrected in db-allow-backend in the form `<jsonpath>: <old> -> <new>`, where `<jsonpath>` starts at `.spec`, for example `.spec.policyTypes[0]: Egress -> Ingress`."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-net", "kind": "value" },
+    { "label": "Namespace", "value": "jupiter", "kind": "resource" },
+    { "label": "Policy to fix", "value": "db-allow-backend", "kind": "resource" },
+    { "label": "Deployment", "value": "db", "kind": "resource" },
+    { "label": "Service", "value": "db", "kind": "resource" },
+    { "label": "Allowed client Pod", "value": "backend", "kind": "resource" },
+    { "label": "Denied client Pod", "value": "reporting", "kind": "resource" },
+    { "label": "db Pod label", "value": "tier=db", "kind": "value" },
+    { "label": "Allowed client label", "value": "tier=backend", "kind": "value" },
+    { "label": "Service port", "value": "5432", "kind": "value" },
+    { "label": "Container port name", "value": "pg", "kind": "value" },
+    { "label": "Container port number", "value": "8080", "kind": "value" },
+    { "label": "Test command", "value": "wget -qO- -T 3 http://db:5432/hostname", "kind": "value" },
+    { "label": "File", "value": "/opt/course/5/fix.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- policies in jupiter\"; kubectl -n jupiter get netpol --no-headers\necho \"--- podSelector\"; kubectl -n jupiter get netpol db-allow-backend -o jsonpath='{.spec.podSelector.matchLabels}{\"\\n\"}'\necho \"--- policyTypes\"; kubectl -n jupiter get netpol db-allow-backend -o jsonpath='{.spec.policyTypes}{\"\\n\"}'\necho \"--- from\"; kubectl -n jupiter get netpol db-allow-backend -o jsonpath='{.spec.ingress[0].from}{\"\\n\"}'\necho \"--- ports\"; kubectl -n jupiter get netpol db-allow-backend -o jsonpath='{.spec.ingress[0].ports}{\"\\n\"}'\necho \"--- rule count\"; kubectl -n jupiter get netpol db-allow-backend -o yaml | yq '.spec.ingress | length'\necho \"--- policy creation time (unchanged if edited in place)\"; kubectl -n jupiter get netpol db-allow-backend -o jsonpath='{.metadata.creationTimestamp}{\"\\n\"}'\necho \"--- pod labels untouched\"; kubectl -n jupiter get pods -L tier --no-headers\necho \"--- deployment untouched (port name:number, generation)\"; kubectl -n jupiter get deploy db -o jsonpath='{.spec.template.spec.containers[0].ports[0].name}:{.spec.template.spec.containers[0].ports[0].containerPort} gen={.metadata.generation}{\"\\n\"}'\necho \"--- service untouched\"; kubectl -n jupiter get svc db -o jsonpath='{.spec.ports[0].port} {.spec.ports[0].targetPort}{\"\\n\"}'\necho \"--- backend live\"; kubectl -n jupiter exec backend -- wget -qO- -T 3 http://db:5432/hostname >/dev/null 2>&1 && echo REACHED || echo BLOCKED\necho \"--- reporting live\"; kubectl -n jupiter exec reporting -- wget -qO- -T 3 http://db:5432/hostname >/dev/null 2>&1 && echo REACHED || echo BLOCKED\necho \"--- fix.txt\"; cat -A /opt/course/5/fix.txt",
+  "passCriteria": [
+    "policies in jupiter: exactly one row, db-allow-backend (db-allow-all is gone)",
+    "podSelector: {\"tier\":\"db\"}",
+    "policyTypes: [\"Ingress\"]",
+    "from: [{\"podSelector\":{\"matchLabels\":{\"tier\":\"backend\"}}}]",
+    "ports: [{\"port\":\"pg\",\"protocol\":\"TCP\"}] or [{\"port\":8080,\"protocol\":\"TCP\"}]; postgres is a fail",
+    "rule count: 1",
+    "policy creation time: the same timestamp as right after setup (a later time means the policy was deleted and recreated)",
+    "pod labels untouched: backend backend, reporting reporting, the db Pod db",
+    "deployment untouched: pg:8080 gen=1 (renaming the container port to postgres is a fail)",
+    "service untouched: 5432 pg",
+    "backend live: REACHED",
+    "reporting live: BLOCKED",
+    "fix.txt: exactly two lines, deleted: db-allow-all$ then .spec.ingress[0].ports[0].port: postgres -> pg$ (or -> 8080$)"
+  ],
+  "method": "NetworkPolicies are additive: a Pod selected by several policies accepts whatever any one of them allows, so a tight policy is useless while a looser one selects the same Pods. Start with k get netpol and describe every policy that selects the target Pods, not just the one named in the task. Then check each rule against the Pod spec: a named port in a policy is resolved against the containerPort names of the selected Pod, never against the Service, so a name that no container declares matches nothing and the rule silently allows nobody. Remove the extra policy, fix the port in place, and prove both directions from inside Pods.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-net\nk config set-context --current --namespace=jupiter",
+      "explain": "Switch to the task context and make jupiter the default namespace so the policies you list, delete and edit are the ones in the task."
+    },
+    {
+      "cmd": "k get netpol\nk describe netpol db-allow-all\nk describe netpol db-allow-backend",
+      "explain": "List every policy, not just the one you were told about: there are two. describe on db-allow-all reads 'From: <any> (traffic not restricted by source)' and 'To Port: <any>', so it opens the db Pods to everyone and explains why reporting gets through. describe on db-allow-backend reads 'To Port: postgres/TCP' with From tier=backend: the selectors look right, the port is a name."
+    },
+    {
+      "cmd": "k get deploy db -o jsonpath='{.spec.template.spec.containers[0].ports}{\"\\n\"}'",
+      "explain": "A named port in a NetworkPolicy is looked up in the selected Pod's containerPort names. The container declares name pg, number 8080; there is no port called postgres, so the rule matches no port at all. That is why deleting the allow-all alone locks backend out: db-allow-backend allows nothing. The Service naming its port pg too is irrelevant; policies never read the Service."
+    },
+    {
+      "cmd": "k delete netpol db-allow-all\nk exec backend -- wget -qO- -T 3 http://db:5432/hostname",
+      "explain": "Remove the policy that lets everyone in; nothing else in the task needs it. The quick test now times out for backend as well, confirming that db-allow-backend is not doing its job yet."
+    },
+    {
+      "cmd": "k edit netpol db-allow-backend",
+      "explain": "Under spec.ingress[0].ports[0] change port: postgres to port: pg (or 8080), then :wq. k edit avoids the resourceVersion Conflict you get from applying a saved get -o yaml copy, keeps the name, and does not reset creationTimestamp."
+    },
+    {
+      "cmd": "k describe netpol db-allow-backend\nk exec backend -- wget -qO- -T 3 http://db:5432/hostname\nk exec reporting -- wget -qO- -T 3 http://db:5432/hostname",
+      "explain": "describe should now read 'To Port: pg/TCP' (or 8080/TCP). Test from inside the Pods, because the node is not subject to Pod NetworkPolicy: backend prints the db Pod name, reporting times out after 3 seconds."
+    },
+    {
+      "cmd": "printf '%s\\n' 'deleted: db-allow-all' '.spec.ingress[0].ports[0].port: postgres -> pg' > /opt/course/5/fix.txt\ncat -A /opt/course/5/fix.txt",
+      "explain": "printf '%s\\n' writes each argument on its own line, so the two records are literal and nothing else gets in. The jsonpath is the path you would pass to -o jsonpath, starting at .spec. If you used the number, write -> 8080 instead."
+    }
+  ],
+  "lessons": [
+    "Policies add up: before fixing the named policy, list all of them and describe any that selects the same Pods. An ingress rule of {} (From: <any>) allows everyone.",
+    "A named port in a NetworkPolicy is resolved against the Pod's containerPort names, not the Service. A name no container declares makes the rule allow nothing, with no error.",
+    "describe netpol is the fastest way to read a policy in plain words: check From and To Port against the Pod labels and the container ports.",
+    "Fix in place with k edit: keeps the name, the creation time, and avoids the stale-YAML Conflict.",
+    "Both tests matter: the allowed client must get through and a non-allowed client must be blocked, and both must run inside Pods.",
+    "When a file asks for a fixed shape (deleted: name, path: old -> new), write it with printf and verify with cat -A."
+  ],
+  "commonMistakes": [
+    "Only describing db-allow-backend, seeing nothing wrong, and never running k get netpol to find the second policy.",
+    "Deleting db-allow-all, seeing backend blocked, and recreating or re-adding an allow-all rule instead of looking for the fault in db-allow-backend.",
+    "Fixing the port by renaming the container port in Deployment db to postgres, which breaks the do-not-change rule and rolls out a new Pod.",
+    "Setting the port to 5432, the Service port, so backend stays blocked because the policy is evaluated on the Pod after the Service DNAT.",
+    "Editing in default because the namespace was never set, and wondering why describe in jupiter is unchanged.",
+    "Saving get -o yaml to a file, editing it and applying: resourceVersion Conflict, followed by delete and recreate, which the task forbids.",
+    "Testing with wget from the node, which always reaches the Service, and recording reporting as blocked without proof.",
+    "Writing fix.txt in a different shape (the policy YAML, a path without .spec, or only one of the two lines)."
+  ]
+}

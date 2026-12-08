@@ -1,0 +1,20 @@
+[
+  {
+    "questionId": "ckad-net-001",
+    "date": "2026-10-22",
+    "where": "LLM simulator",
+    "minutes": 18.7,
+    "scorePercent": 3,
+    "outOf": 6,
+    "notes": "Selector + port fixed after delete/recreate loop; endpoints.txt wrong format; curl on terminal host; tmp-curl left running."
+  },
+  {
+    "questionId": "ckad-net-001",
+    "date": "2026-12-06",
+    "where": "homelab k3s",
+    "minutes": 12,
+    "scorePercent": 0,
+    "outOf": 6,
+    "notes": "Unassisted: inspected selector but never compared with Pod labels; curl on node; tmp-curl left. Then completed fully with walkthrough."
+  }
+]

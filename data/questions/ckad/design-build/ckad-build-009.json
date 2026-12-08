@@ -1,0 +1,118 @@
+{
+  "id": "ckad-build-009",
+  "exam": "CKAD",
+  "domain": "Design and Build",
+  "topic": "Ambassador container proxying localhost to a Service",
+  "set": 8,
+  "taskInSet": 4,
+  "weightPercent": 6,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-build",
+  "namespace": "egret",
+  "tags": [
+    "multi-container",
+    "ambassador",
+    "sidecar-patterns",
+    "shared-network-namespace",
+    "localhost",
+    "socat",
+    "exec-c",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "multi-container-patterns-sidecar-adapter-ambassador",
+    "pod-shared-network-namespace-localhost",
+    "containers-do-not-share-filesystem-without-volume",
+    "exec-c-container-selection"
+  ],
+  "setup": "kubectl config use-context k8s-build\nkubectl create ns egret 2>/dev/null\nkubectl label ns egret ckad=practice --overwrite\nkubectl -n egret delete pod checkout --ignore-not-found --force --grace-period=0 2>/dev/null\nmkdir -p /opt/course/9 && rm -f /opt/course/9/pattern.txt /opt/course/9/response.txt\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: pricing\n  namespace: egret\n  labels:\n    app: pricing\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: pricing\n  template:\n    metadata:\n      labels:\n        app: pricing\n    spec:\n      containers:\n      - name: pricing\n        image: registry.k8s.io/e2e-test-images/agnhost:2.47\n        args:\n        - netexec\n        - --http-port=8080\n        ports:\n        - containerPort: 8080\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: pricing\n  namespace: egret\nspec:\n  selector:\n    app: pricing\n  ports:\n  - port: 80\n    targetPort: 8080\nYAML\nkubectl -n egret rollout status deploy pricing --timeout=90s\nclear && echo \"Task 4 ready. Start your timer.\"",
+  "situation": "Team egret's checkout app is hard-coded to call its pricing backend at **`http://localhost:9000`** and **cannot be changed**. The real backend is the Service pricing in Namespace egret (port 80). A second container in the same Pod must accept the app's localhost connections and **forward them to the Service**, so the app never needs to know the Service name or port.",
+  "requirements": [
+    {
+      "title": "Create the two-container Pod",
+      "text": "Create a Pod named checkout in Namespace egret with two containers. Container app uses image `busybox:1.36` and runs `sh -c 'while true; do echo \"$(wget -qO- http://localhost:9000/hostname)\" >> /tmp/out.log; sleep 5; done'`. Container ambassador uses image `alpine/socat:1.8.0.0` with args `TCP-LISTEN:9000,fork,reuseaddr` and `TCP:pricing:80`. The Pod must be `Running` with **2/2** Ready.",
+      "warn": "The app container must only ever talk to **localhost**; do not change its URL to the Service name and do not add volumes."
+    },
+    {
+      "title": "Name the proxying container",
+      "text": "Write the name of the container that proxies the app's connections to /opt/course/9/pattern.txt as **one line** of exactly the form `ambassador: <container-name>`."
+    },
+    {
+      "title": "Capture the proxied response",
+      "text": "Write the **first non-empty line** of /tmp/out.log **as seen from the app container** to /opt/course/9/response.txt. It must be the name of a pricing Pod."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-build", "kind": "value" },
+    { "label": "Namespace", "value": "egret", "kind": "resource" },
+    { "label": "Pod", "value": "checkout", "kind": "resource" },
+    { "label": "Container 1", "value": "app", "kind": "resource" },
+    { "label": "Container 2", "value": "ambassador", "kind": "resource" },
+    { "label": "Backend Service", "value": "pricing", "kind": "resource" },
+    { "label": "App image", "value": "busybox:1.36", "kind": "value" },
+    { "label": "Proxy image", "value": "alpine/socat:1.8.0.0", "kind": "value" },
+    { "label": "Log path (in app)", "value": "/tmp/out.log", "kind": "path" },
+    { "label": "File 1", "value": "/opt/course/9/pattern.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/9/response.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- pattern.txt\"; cat -A /opt/course/9/pattern.txt\necho \"--- response.txt\"; cat -A /opt/course/9/response.txt\necho \"--- pricing pods (response.txt must match one)\"; kubectl -n egret get pods -l app=pricing -o jsonpath='{range .items[*]}{.metadata.name}{\"\\n\"}{end}'\necho \"--- pod: phase name=ready/restarts\"; kubectl -n egret get pod checkout -o jsonpath='{.status.phase} {range .status.containerStatuses[*]}{.name}={.ready}/{.restartCount} {end}{\"\\n\"}'\necho \"--- containers: name:image\"; kubectl -n egret get pod checkout -o jsonpath='{range .spec.containers[*]}{.name}:{.image} {end}{\"\\n\"}'\necho \"--- app command+args\"; kubectl -n egret get pod checkout -o jsonpath='{.spec.containers[?(@.name==\"app\")].command} {.spec.containers[?(@.name==\"app\")].args}{\"\\n\"}'\necho \"--- ambassador command+args\"; kubectl -n egret get pod checkout -o jsonpath='{.spec.containers[?(@.name==\"ambassador\")].command} {.spec.containers[?(@.name==\"ambassador\")].args}{\"\\n\"}'\necho \"--- volumes (expect none)\"; kubectl -n egret get pod checkout -o jsonpath='{.spec.volumes[*].name}{\"\\n\"}'\necho \"--- first non-empty log line (app)\"; kubectl -n egret exec checkout -c app -- grep -m1 . /tmp/out.log\necho \"--- live call to localhost:9000 (app)\"; kubectl -n egret exec checkout -c app -- wget -qO- http://localhost:9000/hostname; echo\necho \"--- out.log from ambassador (expect No such file)\"; kubectl -n egret exec checkout -c ambassador -- ls /tmp/out.log 2>&1",
+  "passCriteria": [
+    "context: k8s-build",
+    "pattern.txt: ambassador: ambassador$",
+    "response.txt: <pricing pod name>$, for example pricing-7c9d8f6b5-x2kqz$",
+    "pricing pods: one name, equal to the response.txt line",
+    "pod: Running app=true/0 ambassador=true/0",
+    "containers: app:busybox:1.36 ambassador:alpine/socat:1.8.0.0",
+    "app command+args: contains sh -c and the while loop calling http://localhost:9000/hostname (in command or in args)",
+    "ambassador command+args: contains TCP-LISTEN:9000,fork,reuseaddr and TCP:pricing:80",
+    "volumes: empty line (no volumes)",
+    "first non-empty log line: the same pricing Pod name",
+    "live call: the pricing Pod name again (localhost:9000 inside app reaches the Service through the ambassador)",
+    "out.log from ambassador: ls: /tmp/out.log: No such file or directory (the containers share a network namespace but not a filesystem)"
+  ],
+  "method": "Classify the helper by what it does: an ambassador sits between the app and the network and proxies the app's outbound connections, so the app can use a fixed localhost address. It works because all containers in a Pod share one network namespace: a port the ambassador listens on is reachable by the app at localhost. The ambassador's listen port must therefore equal the port the app calls (9000) and its target is the Service DNS name and port (pricing:80). Nothing is shared on disk, so no volume is needed, and reading the app's log file means exec-ing into the app container with -c. Build the Pod with k run --dry-run for the app, add the ambassador container in vim, apply, wait for 2/2, then read the log.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-build\nk config set-context --current --namespace=egret\necho 'ambassador: ambassador' > /opt/course/9/pattern.txt\ncat -A /opt/course/9/pattern.txt\nk get svc,pods",
+      "explain": "Context and namespace, then the answer file straight away: the container that forwards the app's connections is the ambassador, and the task fixes its name as ambassador, so the line is ambassador: ambassador. The listing confirms Service pricing on port 80 and one pricing Pod running."
+    },
+    {
+      "cmd": "k run checkout --image=busybox:1.36 $do --command -- sh -c 'while true; do echo \"$(wget -qO- http://localhost:9000/hostname)\" >> /tmp/out.log; sleep 5; done' > /opt/course/9/pod.yaml\nvim /opt/course/9/pod.yaml",
+      "explain": "k run gives the Pod skeleton with the loop already as a YAML list. --command puts it under command: rather than args: (both work with busybox, whose image has no entrypoint). The single quotes stop your shell from expanding $(wget ...) now; it must run inside the container. In vim rename the container to app and append the ambassador container. The finished file follows."
+    },
+    {
+      "cmd": "cat <<'EOF' > /opt/course/9/pod.yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: checkout\n  namespace: egret\n  labels:\n    run: checkout\nspec:\n  containers:\n  - name: app\n    image: busybox:1.36\n    command:\n    - sh\n    - -c\n    - while true; do echo \"$(wget -qO- http://localhost:9000/hostname)\" >> /tmp/out.log; sleep 5; done\n  - name: ambassador\n    image: alpine/socat:1.8.0.0\n    args:\n    - TCP-LISTEN:9000,fork,reuseaddr\n    - TCP:pricing:80\nEOF\nk apply -f /opt/course/9/pod.yaml",
+      "explain": "The complete file. The alpine/socat image's entrypoint is socat, so args is just its two addresses: listen on 9000 (fork handles each connection in a child, reuseaddr lets it rebind quickly) and connect to pricing:80, which resolves through cluster DNS in the same Namespace. No volumes: the app writes to its own /tmp and only the network namespace is shared. Each loop iteration writes one line; a failed wget (before socat is listening) writes an empty line, a successful one writes the pricing Pod's hostname."
+    },
+    {
+      "cmd": "k get pod checkout -w",
+      "explain": "Wait for Running 2/2. The app container starts first and its first wget may fail because socat is not listening yet; that only produces an empty line in the log. By the second 5-second iteration the ambassador is up. Ctrl-C when stable and give it ten seconds."
+    },
+    {
+      "cmd": "k exec checkout -c app -- cat /tmp/out.log\nk exec checkout -c app -- grep -m1 . /tmp/out.log > /opt/course/9/response.txt\ncat -A /opt/course/9/response.txt\nk get pods -l app=pricing",
+      "explain": "-c app is mandatory: the log lives in the app container's filesystem and the ambassador cannot see it. grep -m1 . prints the first line that has at least one character, which is exactly 'first non-empty line', and the redirect runs on the node so the file lands in /opt/course/9. Comparing with k get pods -l app=pricing proves the response really came from the backend through the proxy."
+    }
+  ],
+  "lessons": [
+    "Ambassador = proxy the app's outbound connections so the app talks to localhost; adapter = reshape its output; sidecar = extend it. Classify by what the helper does.",
+    "Containers in one Pod share the network namespace (localhost and ports) but not the filesystem; only a volume shares files.",
+    "The ambassador's listen port must equal the port hard-coded in the app; its target is the Service name and port.",
+    "A Service name alone resolves from any Pod in the same Namespace; no FQDN needed for pricing:80.",
+    "With two containers, always pass -c to exec and logs; the default is the first container plus a warning.",
+    "k run --command -- sh -c '...' puts the loop under command:, and single quotes keep $(...) for the container shell.",
+    "Write one-line answer files first; they are free marks."
+  ],
+  "commonMistakes": [
+    "Writing ambassador: app or just ambassador in pattern.txt instead of the exact `ambassador: ambassador` shape.",
+    "Listening on a different port than the app calls (for example TCP-LISTEN:80), so the app gets connection refused forever and out.log stays empty.",
+    "Pointing socat at pricing:8080 (the container port) instead of the Service port 80; the Service does not listen on 8080.",
+    "Adding an emptyDir because the previous multi-container task needed one; the grader expects no volumes here.",
+    "Running exec with -c ambassador (or, if the ambassador was listed first, without -c) and getting 'No such file' because /tmp/out.log only exists in the app container.",
+    "Running the wget on the node instead of inside the Pod: localhost:9000 on the node is nothing.",
+    "Copying the whole out.log (including the empty first line) into response.txt rather than the first non-empty line.",
+    "Letting the shell expand $(wget ...) on the node by using double quotes around the k run script, so the command baked into the Pod is 'echo \"\"'.",
+    "Forgetting -n egret so the Pod lands in app-build, where no Service named pricing exists and socat fails to resolve it."
+  ]
+}

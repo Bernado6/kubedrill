@@ -1,0 +1,121 @@
+{
+  "id": "ckad-net-006",
+  "exam": "CKAD",
+  "domain": "Services and Networking",
+  "topic": "Headless Service for a StatefulSet and per-Pod DNS",
+  "set": 6,
+  "taskInSet": 1,
+  "weightPercent": 5,
+  "capMinutes": 5,
+  "kind": "output-file",
+  "context": "k8s-net",
+  "namespace": "saturn",
+  "tags": [
+    "service",
+    "headless",
+    "statefulset",
+    "dns",
+    "nslookup",
+    "create-service",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "headless-service-clusterip-none",
+    "statefulset-governing-service-and-pod-dns",
+    "cluster-dns-resolves-only-inside-pods"
+  ],
+  "setup": "kubectl config use-context k8s-net\nkubectl create ns saturn 2>/dev/null\nkubectl label ns saturn ckad=practice --overwrite\nkubectl -n saturn delete svc kv-hl --ignore-not-found\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: kv\n  namespace: saturn\nspec:\n  serviceName: kv-hl\n  replicas: 3\n  selector:\n    matchLabels:\n      app: kv\n  template:\n    metadata:\n      labels:\n        app: kv\n    spec:\n      containers:\n      - name: kv\n        image: nginx:1.27-alpine\n        ports:\n        - containerPort: 80\n---\napiVersion: v1\nkind: Pod\nmetadata:\n  name: probe\n  namespace: saturn\nspec:\n  containers:\n  - name: probe\n    image: busybox:1.36\n    command: [\"sleep\", \"86400\"]\nYAML\nkubectl -n saturn rollout status sts kv --timeout=180s\nkubectl -n saturn wait pod probe --for=condition=Ready --timeout=120s\nclear && echo \"Set 6 Task 1 ready. Start your timer.\"",
+  "situation": "StatefulSet kv in Namespace saturn runs **3 Pods** and declares a governing Service, but that Service **was never created**, so the Pods have no stable DNS names and clients cannot address a specific replica.",
+  "requirements": [
+    {
+      "title": "Create the headless Service",
+      "text": "Create the Service the StatefulSet expects, named kv-hl in Namespace saturn, as a **headless** Service (**no** ClusterIP) on port `80` targeting port `80`, with a selector that matches **all** Pods of StatefulSet kv.",
+      "warn": "**Do not change** StatefulSet kv."
+    },
+    {
+      "title": "Check DNS from inside the cluster",
+      "text": "From Pod probe, confirm with `nslookup` that kv-hl resolves to **one address per Pod** (3), and that each Pod has its own stable DNS name."
+    },
+    {
+      "title": "Record the Pod DNS names",
+      "text": "Write the **fully qualified** stable DNS name of each StatefulSet Pod, one per line, **sorted**, to /opt/course/6/dns.txt, in the form `kv-0.kv-hl.saturn.svc.cluster.local`. Nothing else in the file."
+    },
+    {
+      "title": "Record the ClusterIP",
+      "text": "Write the value of the **CLUSTER-IP** column of `kubectl get svc kv-hl`, **exactly as shown**, to /opt/course/6/clusterip.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-net", "kind": "value" },
+    { "label": "Namespace", "value": "saturn", "kind": "resource" },
+    { "label": "StatefulSet", "value": "kv", "kind": "resource" },
+    { "label": "Headless Service", "value": "kv-hl", "kind": "resource" },
+    { "label": "Probe Pod", "value": "probe", "kind": "resource" },
+    { "label": "Pod label", "value": "app=kv", "kind": "value" },
+    { "label": "Port", "value": "80", "kind": "value" },
+    { "label": "DNS name form", "value": "kv-0.kv-hl.saturn.svc.cluster.local", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/6/dns.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/6/clusterip.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- service\"; kubectl -n saturn get svc kv-hl -o jsonpath='{.spec.clusterIP} {.spec.type} {.spec.ports[0].port} {.spec.ports[0].targetPort} {.spec.selector}{\"\\n\"}'\necho \"--- get svc\"; kubectl -n saturn get svc kv-hl\necho \"--- endpoint hostnames\"; kubectl -n saturn get ep kv-hl -o jsonpath='{range .subsets[0].addresses[*]}{.hostname}{\" \"}{end}{\"\\n\"}' 2>/dev/null\necho \"--- sts untouched\"; kubectl -n saturn get sts kv -o jsonpath='{.spec.serviceName} {.spec.replicas} {.metadata.generation}{\"\\n\"}'\necho \"--- A records seen from probe\"; kubectl -n saturn exec probe -- nslookup kv-hl 2>/dev/null | grep -c 'kv-hl.saturn.svc.cluster.local'\necho \"--- per-pod names from probe\"; for i in 0 1 2; do kubectl -n saturn exec probe -- nslookup kv-$i.kv-hl.saturn.svc.cluster.local >/dev/null 2>&1 && echo \"kv-$i RESOLVES\" || echo \"kv-$i FAILS\"; done\necho \"--- dns.txt\"; cat -A /opt/course/6/dns.txt\necho \"--- dns.txt sorted\"; sort -c /opt/course/6/dns.txt && echo SORTED\necho \"--- clusterip.txt\"; cat -A /opt/course/6/clusterip.txt",
+  "passCriteria": [
+    "service: None ClusterIP 80 80 {\"app\":\"kv\"}",
+    "get svc: CLUSTER-IP column reads None, PORT(S) 80/TCP",
+    "endpoint hostnames: kv-0 kv-1 kv-2 in any order (empty means the Service name does not match serviceName or the selector is wrong)",
+    "sts untouched: kv-hl 3 1",
+    "A records seen from probe: 3",
+    "per-pod names from probe: kv-0 RESOLVES, kv-1 RESOLVES, kv-2 RESOLVES",
+    "dns.txt: kv-0.kv-hl.saturn.svc.cluster.local$ kv-1.kv-hl.saturn.svc.cluster.local$ kv-2.kv-hl.saturn.svc.cluster.local$ on three lines, nothing else",
+    "dns.txt sorted: SORTED",
+    "clusterip.txt: None$"
+  ],
+  "method": "A headless Service is a normal Service with clusterIP: None: DNS returns the Pod IPs instead of one virtual IP. A StatefulSet only gets per-Pod names (<pod>.<service>.<ns>.svc.cluster.local) when a Service exists whose name equals its serviceName and whose selector matches its Pods. Read serviceName and the Pod labels from the StatefulSet, create the Service with clusterIP None, then test from a Pod, since names only resolve inside the cluster.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-net\nk config set-context --current --namespace=saturn\nexport do=\"--dry-run=client -o yaml\"",
+      "explain": "Switch to the task context and make saturn the default namespace so the Service is created next to the StatefulSet. Set $do for YAML generation."
+    },
+    {
+      "cmd": "k get sts kv -o jsonpath='{.spec.serviceName} {.spec.selector.matchLabels}{\"\\n\"}'\nk get pods --show-labels",
+      "explain": "Read the two values the Service must match: serviceName kv-hl and the Pod label app=kv. The Pods already run; a StatefulSet creates them even without the Service, they just have no DNS names yet."
+    },
+    {
+      "cmd": "k create svc clusterip kv-hl --clusterip=None --tcp=80:80 $do > /opt/course/6/svc.yaml\nvim /opt/course/6/svc.yaml",
+      "explain": "k expose does not accept a StatefulSet, and exposing one Pod would copy its per-Pod labels, so generate the Service with k create svc. --clusterip=None makes it headless; --tcp=80:80 sets port and targetPort. create svc guesses the selector app: kv-hl, so in vim change it to app: kv, then :wq."
+    },
+    {
+      "cmd": "k apply -f /opt/course/6/svc.yaml\nk get svc kv-hl\nk get ep kv-hl",
+      "explain": "Create it. CLUSTER-IP must read None. The endpoints must list three Pod IPs on :80, proving the selector matches the StatefulSet Pods."
+    },
+    {
+      "cmd": "k exec probe -- nslookup kv-hl\nk exec probe -- nslookup kv-0.kv-hl",
+      "explain": "Run DNS from inside a Pod, not on the node. The first call lists three Name/Address pairs, one per Pod, because a headless Service has no virtual IP. The second proves the per-Pod name works, which only happens because the Service name equals serviceName."
+    },
+    {
+      "cmd": "for i in 0 1 2; do echo \"kv-$i.kv-hl.saturn.svc.cluster.local\"; done | sort > /opt/course/6/dns.txt\ncat -A /opt/course/6/dns.txt",
+      "explain": "The Pod names are deterministic (kv-0 to kv-2), so build the three FQDNs and pipe through sort. Copying the nslookup output would bring in Server and Address lines and the Service name rather than the Pod names."
+    },
+    {
+      "cmd": "k get svc kv-hl --no-headers | awk '{print $3}' > /opt/course/6/clusterip.txt\ncat -A /opt/course/6/clusterip.txt",
+      "explain": "The CLUSTER-IP is column 3 of get svc. --no-headers drops the title row and awk prints that column verbatim: the word None, exactly as the task asks."
+    }
+  ],
+  "lessons": [
+    "Headless means clusterIP: None; DNS then returns the Pod IPs and each StatefulSet Pod gets <pod>.<svc>.<ns>.svc.cluster.local.",
+    "The Service name must equal the StatefulSet's serviceName and its selector must match the Pod labels, or no per-Pod DNS appears.",
+    "k expose has no StatefulSet support; k create svc clusterip --clusterip=None --tcp=port:targetPort then fix the selector.",
+    "k get ep (or endpointslices) listing all Pod IPs is the quickest proof the selector is right.",
+    "DNS tests run inside a Pod with k exec; the node does not use cluster DNS.",
+    "'Exactly as shown' for a column is --no-headers | awk, which gives None here, not an empty string."
+  ],
+  "commonMistakes": [
+    "Running k expose or k create svc without --clusterip=None, which allocates a ClusterIP and breaks the per-Pod DNS requirement.",
+    "Leaving the selector app: kv-hl that create svc generates, so the Service has no endpoints and nslookup returns nothing.",
+    "Creating the Service in default because the namespace was never set.",
+    "Naming the Service kv instead of kv-hl, so the Pods still have no stable names.",
+    "Pasting the raw nslookup output (Server, Address lines) into dns.txt instead of the three Pod FQDNs.",
+    "Writing <none> or an empty line to clusterip.txt instead of None as the column shows.",
+    "Running nslookup on the node and getting NXDOMAIN because the node does not use CoreDNS."
+  ]
+}

@@ -1,0 +1,114 @@
+{
+  "id": "ckad-config-013",
+  "exam": "CKAD",
+  "domain": "Configuration and Security",
+  "topic": "Pending Pod: requests versus node allocatable",
+  "set": 12,
+  "taskInSet": 3,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "investigate",
+  "context": "k8s-config",
+  "namespace": "iron",
+  "tags": [
+    "pending",
+    "scheduling",
+    "requests",
+    "allocatable",
+    "events",
+    "set-resources",
+    "qos",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "scheduler-compares-requests-with-node-allocatable",
+    "failedscheduling-event-names-the-missing-resource",
+    "qos-class-from-requests-and-limits"
+  ],
+  "setup": "kubectl config use-context k8s-config\nkubectl create ns iron 2>/dev/null\nkubectl label ns iron ckad=practice --overwrite\nkubectl -n iron delete deploy crunch light --ignore-not-found\nrm -f /opt/course/13/why.txt /opt/course/13/qos.txt\nkubectl -n iron create deploy light --image=nginx:1.27-alpine --replicas=1\n# crunch asks for 12 CPUs; node quantum must have fewer than that or the Pod will schedule\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: crunch\n  namespace: iron\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: crunch\n  template:\n    metadata:\n      labels:\n        app: crunch\n    spec:\n      containers:\n      - name: worker\n        image: busybox:1.36\n        command: [\"sleep\", \"86400\"]\n        resources:\n          requests:\n            cpu: \"12\"\n            memory: 2Gi\nYAML\nkubectl -n iron rollout status deploy light --timeout=180s\nclear && echo \"Set 12 Task 3 ready. Start your timer.\"",
+  "situation": "Namespace iron has two Deployments. light runs fine, but the single Pod of Deployment crunch has been **Pending since it was created** and nobody has looked at the node it is supposed to land on.",
+  "requirements": [
+    {
+      "title": "Find out why",
+      "text": "Find the scheduler's **Event reason** for the Pending Pod and the node's **allocatable CPU**. Write them as exactly two lines to /opt/course/13/why.txt: line 1 `reason=<Event reason>` and line 2 `allocatable-cpu=<value>`, where `<value>` is **exactly** what `kubectl get node quantum -o jsonpath='{.status.allocatable.cpu}'` prints."
+    },
+    {
+      "title": "Make crunch run",
+      "text": "Make the crunch Pod run by lowering the container's **CPU request** to `250m`. The memory request must stay `2Gi` and the container must still have **no limits**.",
+      "warn": "**Do not change** the replica count or the image of crunch, and **do not touch** Deployment light."
+    },
+    {
+      "title": "Record the QoS class",
+      "text": "Write the running crunch Pod's QoS class, as read from `{.status.qosClass}`, as the only line of /opt/course/13/qos.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-config", "kind": "value" },
+    { "label": "Namespace", "value": "iron", "kind": "resource" },
+    { "label": "Deployment", "value": "crunch", "kind": "resource" },
+    { "label": "Other Deployment", "value": "light", "kind": "resource" },
+    { "label": "Node", "value": "quantum", "kind": "resource" },
+    { "label": "New CPU request", "value": "250m", "kind": "value" },
+    { "label": "Memory request", "value": "2Gi", "kind": "value" },
+    { "label": "Line 1 format", "value": "reason=", "kind": "value" },
+    { "label": "Line 2 format", "value": "allocatable-cpu=", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/13/why.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/13/qos.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- node allocatable cpu\"; kubectl get node quantum -o jsonpath='{.status.allocatable.cpu}{\"\\n\"}'\necho \"--- scheduling events\"; kubectl -n iron get events --field-selector reason=FailedScheduling -o custom-columns=REASON:.reason,MESSAGE:.message | head -3\necho \"--- deployment\"; kubectl -n iron get deploy crunch -o jsonpath='{.spec.replicas} {.status.availableReplicas} {.spec.template.spec.containers[0].image}{\"\\n\"}'\necho \"--- resources\"; kubectl -n iron get deploy crunch -o jsonpath='{.spec.template.spec.containers[0].resources}{\"\\n\"}'\necho \"--- pods\"; kubectl -n iron get pods\necho \"--- qos\"; kubectl -n iron get pods -l app=crunch -o jsonpath='{range .items[*]}{.metadata.name} {.status.phase} {.status.qosClass}{\"\\n\"}{end}'\necho \"--- why.txt\"; cat -A /opt/course/13/why.txt\necho \"--- expected line 2\"; echo \"allocatable-cpu=$(kubectl get node quantum -o jsonpath='{.status.allocatable.cpu}')\"\necho \"--- qos.txt\"; cat -A /opt/course/13/qos.txt\necho \"--- light untouched\"; kubectl -n iron get deploy light -o jsonpath='{.metadata.generation} {.status.availableReplicas}{\"\\n\"}'",
+  "passCriteria": [
+    "scheduling events: at least one FailedScheduling row whose message contains Insufficient cpu (history from before the fix)",
+    "deployment: 1 1 busybox:1.36",
+    "resources: {\"requests\":{\"cpu\":\"250m\",\"memory\":\"2Gi\"}} with no limits key",
+    "pods: one crunch Pod and one light Pod, both Running, nothing Pending",
+    "qos: <crunch pod name> Running Burstable",
+    "why.txt: reason=FailedScheduling$ then a second line identical to the expected line 2 output, e.g. allocatable-cpu=8$",
+    "qos.txt: Burstable$",
+    "light untouched: 1 1"
+  ],
+  "method": "A Pending Pod with no node assigned is a scheduling problem, and the scheduler always explains itself in an Event on the Pod: the REASON column gives the word, the message names the resource it could not fit. That is one side; the other side is the node, whose status.allocatable says what is actually available. Compare the two, lower the request below allocatable minus what is already used, and let the Deployment roll out a schedulable Pod. QoS follows from the shape of requests and limits, so read it back from the Pod rather than reasoning it out.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-config\nk config set-context --current --namespace=iron",
+      "explain": "Switch context and default to iron, so the describe, the set resources and the jsonpath reads all hit the right namespace."
+    },
+    {
+      "cmd": "k get pods\nk describe pod -l app=crunch | tail -5",
+      "explain": "Shows the crunch Pod Pending with no node. The Events at the bottom of describe read 'Warning FailedScheduling ... 0/1 nodes are available: 1 Insufficient cpu'. k get events --field-selector reason=FailedScheduling shows the same reason as a column."
+    },
+    {
+      "cmd": "k get deploy crunch -o jsonpath='{.spec.template.spec.containers[0].resources}{\"\\n\"}'\nk get node quantum -o jsonpath='{.status.allocatable.cpu}{\"\\n\"}'",
+      "explain": "Both sides of the mismatch: the Pod asks for 12 CPUs, the node can offer fewer. k describe node quantum shows the same under Allocatable and, under Allocated resources, how much is already requested by other Pods."
+    },
+    {
+      "cmd": "echo 'reason=FailedScheduling' > /opt/course/13/why.txt\necho \"allocatable-cpu=$(kubectl get node quantum -o jsonpath='{.status.allocatable.cpu}')\" >> /opt/course/13/why.txt\ncat -A /opt/course/13/why.txt",
+      "explain": "Line 1 is the Event reason word; line 2 pastes the node value straight from the command the task names, so no retyping or unit conversion. > writes, >> appends; cat -A confirms exactly two lines ending in $."
+    },
+    {
+      "cmd": "k set resources deploy crunch --requests=cpu=250m,memory=2Gi\nk rollout status deploy crunch",
+      "explain": "Changes only the requests of the Pod template and leaves limits absent, replicas 1 and the image alone. Passing memory alongside cpu makes the final requests explicit rather than relying on merge behaviour. The template change triggers a rollout; the new Pod fits and the Pending one is removed."
+    },
+    {
+      "cmd": "k get pods -l app=crunch\nk get pods -l app=crunch -o jsonpath='{.items[0].status.qosClass}{\"\\n\"}' > /opt/course/13/qos.txt\ncat -A /opt/course/13/qos.txt",
+      "explain": "The Pod is Running. Requests without equal limits give the Burstable class; the jsonpath reads it from the Pod status so the file holds the exact spelling with a newline from {\"\\n\"}."
+    }
+  ],
+  "lessons": [
+    "Pending with no node: read the FailedScheduling Event; its message names the missing resource (Insufficient cpu, Insufficient memory, taint, affinity).",
+    "Always inspect both sides: the Pod's requests and the node's status.allocatable (plus Allocated resources in k describe node).",
+    "k set resources deploy <name> --requests=cpu=...,memory=... is the fastest way to change requests without opening the template; the change rolls out on its own.",
+    "QoS classes: Guaranteed when every container has limits equal to requests for cpu and memory, Burstable when any request or limit is set otherwise, BestEffort when none are set.",
+    "When a task says 'exactly as the command prints', build the line with $(command) instead of retyping the value.",
+    "Multi-line answer files: > for the first line, >> for the rest, then cat -A."
+  ],
+  "commonMistakes": [
+    "Running k describe pod in default because the namespace was never set, then concluding the Pod does not exist.",
+    "Looking only at the Pod Events and never at the node, or only at the node and guessing the Event reason; the task asks for both sides.",
+    "Writing the message word Insufficient or the whole event line instead of the REASON word FailedScheduling.",
+    "Retyping the allocatable value by hand (for example 8 when the node prints 7800m) instead of pasting the command's output.",
+    "Adding limits while fixing the request, which both breaks the 'no limits' requirement and can turn the QoS class into Guaranteed.",
+    "Editing live YAML from k get deploy -o yaml and applying it back, then meeting a resourceVersion Conflict; k set resources or k edit avoid that.",
+    "Scaling crunch to 0 or deleting the Pending Pod to make the problem disappear, which leaves the Deployment unfixed."
+  ]
+}

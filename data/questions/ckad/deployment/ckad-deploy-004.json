@@ -1,0 +1,128 @@
+{
+  "id": "ckad-deploy-004",
+  "exam": "CKAD",
+  "domain": "Deployment",
+  "topic": "Helm: install a local chart, read its default values, upgrade with --set, keep earlier values",
+  "set": 4,
+  "taskInSet": 4,
+  "weightPercent": 6,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-deploy",
+  "namespace": "volga",
+  "tags": [
+    "helm",
+    "helm-install",
+    "helm-show-values",
+    "helm-upgrade",
+    "helm-history",
+    "values",
+    "release-namespace",
+    "output-file"
+  ],
+  "requires": { "tools": ["helm"] },
+  "concepts": [
+    "helm-releases-and-revisions",
+    "helm-values-precedence",
+    "helm-release-namespace"
+  ],
+  "setup": "kubectl config use-context k8s-deploy\nkubectl create ns volga\nkubectl label ns volga ckad=practice --overwrite\nmkdir -p /opt/course/4/chart/templates\ncat > /opt/course/4/chart/Chart.yaml <<'EOF'\napiVersion: v2\nname: riverapp\ndescription: Tiny nginx chart for CKAD drills\ntype: application\nversion: 0.3.1\nappVersion: \"1.26\"\nEOF\ncat > /opt/course/4/chart/values.yaml <<'EOF'\nreplicaCount: 1\nimage:\n  repository: nginx\n  tag: 1.26-alpine\nservice:\n  port: 80\nEOF\ncat > /opt/course/4/chart/templates/deployment.yaml <<'EOF'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}-web\n  labels:\n    app: {{ .Release.Name }}\nspec:\n  replicas: {{ .Values.replicaCount }}\n  selector:\n    matchLabels:\n      app: {{ .Release.Name }}\n  template:\n    metadata:\n      labels:\n        app: {{ .Release.Name }}\n    spec:\n      containers:\n      - name: web\n        image: \"{{ .Values.image.repository }}:{{ .Values.image.tag }}\"\n        ports:\n        - containerPort: 80\nEOF\ncat > /opt/course/4/chart/templates/service.yaml <<'EOF'\napiVersion: v1\nkind: Service\nmetadata:\n  name: {{ .Release.Name }}-web\nspec:\n  selector:\n    app: {{ .Release.Name }}\n  ports:\n  - port: {{ .Values.service.port }}\n    targetPort: 80\nEOF\nls -R /opt/course/4/chart\nclear && echo \"Task 4 ready. Start your timer.\"",
+  "situation": "A Helm chart is available on the host at /opt/course/4/chart. It must be installed into Namespace volga as release shop, its default replica count recorded, and then upgraded **twice** without losing the settings of the first upgrade.",
+  "requirements": [
+    {
+      "title": "Install the release",
+      "text": "Install the chart at /opt/course/4/chart as a release named shop in Namespace volga with the chart's default values. Its Pod must be Running."
+    },
+    {
+      "title": "Record the default replicaCount",
+      "text": "Discover the chart's **default** value of `replicaCount` with `helm show values /opt/course/4/chart` and write that **number only** to /opt/course/4/default-replicas.txt."
+    },
+    {
+      "title": "First upgrade: replicas",
+      "text": "Upgrade release shop so that it runs **3 replicas**, by setting the chart value `replicaCount` to `3` on the command line (`helm upgrade` with `--set`)."
+    },
+    {
+      "title": "Second upgrade: image tag",
+      "text": "Upgrade release shop again so that the image tag becomes `1.27-alpine` (chart value `image.tag`). After this upgrade the release **must still run 3 replicas**, and `helm history` must show **exactly 3 revisions**, all deployed by upgrade or install.",
+      "warn": "**Do not** uninstall and reinstall the release, and **do not** edit values.yaml or the templates in the chart."
+    },
+    {
+      "title": "Write chart version and revision",
+      "text": "Write the **chart version** (as declared in Chart.yaml, for example `1.2.3`) to /opt/course/4/chart-version.txt, and the **current release revision number** of shop, the **number only**, to /opt/course/4/revision.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-deploy", "kind": "value" },
+    { "label": "Namespace", "value": "volga", "kind": "resource" },
+    { "label": "Release", "value": "shop", "kind": "resource" },
+    { "label": "Chart path", "value": "/opt/course/4/chart", "kind": "path" },
+    { "label": "Value 1", "value": "replicaCount=3", "kind": "value" },
+    { "label": "Value 2", "value": "image.tag=1.27-alpine", "kind": "value" },
+    { "label": "Deployment (rendered)", "value": "shop-web", "kind": "resource" },
+    { "label": "File 1", "value": "/opt/course/4/default-replicas.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/4/chart-version.txt", "kind": "path" },
+    { "label": "File 3", "value": "/opt/course/4/revision.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- releases in volga\"; helm ls -n volga\necho \"--- releases everywhere\"; helm ls -A --no-headers | awk '{print $1, $2}'\necho \"--- history\"; helm history shop -n volga\necho \"--- user values\"; helm get values shop -n volga\necho \"--- deployment replicas ready image\"; kubectl -n volga get deploy shop-web -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.spec.template.spec.containers[0].image}{\"\\n\"}'\necho \"--- chart files unchanged\"; grep -n 'replicaCount\\|tag:' /opt/course/4/chart/values.yaml; grep -n '^version' /opt/course/4/chart/Chart.yaml\necho \"--- default-replicas.txt\"; cat -A /opt/course/4/default-replicas.txt\necho \"--- chart-version.txt\"; cat -A /opt/course/4/chart-version.txt\necho \"--- revision.txt\"; cat -A /opt/course/4/revision.txt",
+  "passCriteria": [
+    "context: k8s-deploy",
+    "releases in volga: one row, shop, STATUS deployed, REVISION 3, CHART riverapp-0.3.1",
+    "releases everywhere: only shop volga among the practice releases (no shop in app-deploy or default)",
+    "history: revisions 1 (Install complete), 2 and 3 (Upgrade complete), nothing else",
+    "user values: replicaCount: 3 and image: tag: 1.27-alpine both present",
+    "deployment: 3 3 nginx:1.27-alpine",
+    "chart files unchanged: replicaCount: 1, tag: 1.26-alpine, version: 0.3.1",
+    "default-replicas.txt: 1$",
+    "chart-version.txt: 0.3.1$",
+    "revision.txt: 3$"
+  ],
+  "method": "Helm works on releases, and each helm install or helm upgrade is one revision. Three things decide the outcome here: the namespace (helm uses the kubeconfig's current namespace unless -n is given, so set it or pass -n every time), where defaults come from (helm show values <chart> prints the chart's values.yaml, the baseline every upgrade starts from) and value precedence (helm upgrade starts again from those chart defaults; values given with --set on a previous upgrade are dropped unless you repeat them or pass --reuse-values). Read the chart version from Chart.yaml or the CHART column of helm ls, and the revision from helm ls or helm history.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-deploy\nk config set-context --current --namespace=volga\ncat /opt/course/4/chart/Chart.yaml",
+      "explain": "Set the namespace in the kubeconfig: helm reads it from there, so with this done a forgotten -n no longer installs into app-deploy. Chart.yaml shows the chart version (0.3.1) you will need at the end."
+    },
+    {
+      "cmd": "helm install shop /opt/course/4/chart -n volga\nk rollout status deploy shop-web",
+      "explain": "helm install <release> <chart-path> renders the templates with the default values and creates revision 1. The Deployment is named shop-web because the template uses {{ .Release.Name }}-web. -n is redundant after set-context but harmless, and a good habit for the exam."
+    },
+    {
+      "cmd": "helm show values /opt/course/4/chart\nhelm show values /opt/course/4/chart | yq '.replicaCount' > /opt/course/4/default-replicas.txt\ncat -A /opt/course/4/default-replicas.txt",
+      "explain": "helm show values <chart> prints the chart's default values.yaml without touching the cluster; that is where every value name you will --set comes from (replicaCount, image.tag). Piping it through yq '.replicaCount' extracts the number alone (1), which is the required shape. grep replicaCount | awk '{print $2}' does the same without yq."
+    },
+    {
+      "cmd": "helm upgrade shop /opt/course/4/chart -n volga --set replicaCount=3\nk get deploy shop-web",
+      "explain": "Upgrade re-renders the chart with the defaults plus the --set override and creates revision 2. The Deployment now has 3 replicas."
+    },
+    {
+      "cmd": "helm upgrade shop /opt/course/4/chart -n volga --set replicaCount=3 --set image.tag=1.27-alpine\nk rollout status deploy shop-web\nhelm get values shop -n volga",
+      "explain": "This is the trap: helm upgrade --set image.tag=... alone would reset replicaCount to the chart default 1 you just recorded, because upgrade does not carry forward earlier --set values. Repeat replicaCount=3 (or add --reuse-values). helm get values prints the user-supplied values and must show both."
+    },
+    {
+      "cmd": "helm history shop -n volga\nhelm ls -n volga",
+      "explain": "History must show exactly three revisions: 1 install, 2 and 3 upgrades. helm ls shows the current REVISION 3 and the CHART column riverapp-0.3.1, where 0.3.1 is the chart version."
+    },
+    {
+      "cmd": "grep '^version' /opt/course/4/chart/Chart.yaml | awk '{print $2}' > /opt/course/4/chart-version.txt\necho 3 > /opt/course/4/revision.txt\ncat -A /opt/course/4/chart-version.txt /opt/course/4/revision.txt",
+      "explain": "The chart version is the version: field in Chart.yaml (not appVersion, which is the application's version). awk prints only the value, so the file holds 0.3.1 alone. Revision is 3 after install plus two upgrades."
+    }
+  ],
+  "lessons": [
+    "Helm takes the namespace from the kubeconfig context unless -n is given; run set-context first or pass -n on every helm command.",
+    "helm show values <chart> prints the chart defaults (its values.yaml) and is the quickest way to learn the exact value keys before any --set.",
+    "helm upgrade starts from chart defaults: repeat every --set you still want, or add --reuse-values.",
+    "Chart version is version: in Chart.yaml (CHART column of helm ls); appVersion is something else.",
+    "Each install or upgrade is one revision in helm history; uninstall and reinstall restarts at 1.",
+    "helm get values <release> shows exactly what you overrode; it is the quickest proof that values stuck."
+  ],
+  "commonMistakes": [
+    "Running helm install without -n and without set-context, so the release lands in app-deploy (the context's default namespace).",
+    "Writing the whole 'replicaCount: 1' line to default-replicas.txt instead of the number alone.",
+    "Second upgrade with only --set image.tag=1.27-alpine, silently dropping replicaCount back to 1.",
+    "Writing the appVersion (1.26) instead of the chart version (0.3.1).",
+    "Uninstalling and reinstalling to fix a mistake, which resets the history to a single revision.",
+    "Editing values.yaml in the chart instead of using --set, which the task forbids.",
+    "Quoting slips in --set, such as --set image.tag='1.27-alpine (unclosed quote, shell waits with >).",
+    "Checking only the Deployment replicas and never helm history, so the extra revisions go unnoticed."
+  ]
+}

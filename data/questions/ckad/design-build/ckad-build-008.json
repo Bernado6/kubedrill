@@ -1,0 +1,110 @@
+{
+  "id": "ckad-build-008",
+  "exam": "CKAD",
+  "domain": "Design and Build",
+  "topic": "Pick the right workload kind: DaemonSet with a read-only hostPath mount",
+  "set": 8,
+  "taskInSet": 3,
+  "weightPercent": 5,
+  "capMinutes": 5,
+  "kind": "build",
+  "context": "k8s-build",
+  "namespace": "wren",
+  "tags": [
+    "daemonset",
+    "workload-kind",
+    "hostPath",
+    "readOnly",
+    "generate-from-deployment",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "choosing-the-workload-resource",
+    "daemonset-one-pod-per-node",
+    "hostpath-volume-and-readonly-mount"
+  ],
+  "setup": "kubectl config use-context k8s-build\nkubectl create ns wren 2>/dev/null\nkubectl label ns wren ckad=practice --overwrite\nmkdir -p /tmp/ckad/wren\necho \"node inventory $(hostname)\" > /tmp/ckad/wren/inventory.txt\nkubectl -n wren delete ds,deploy,sts node-sweeper --ignore-not-found\nrm -f /opt/course/8/kind.txt\nclear && echo \"Task 3 ready. Start your timer.\"",
+  "situation": "Team wren needs a small agent that reads the node-local file /tmp/ckad/wren/inventory.txt. It must run **exactly one Pod on every node** of the cluster, including any node added later, and it must **never be able to modify** the directory.",
+  "requirements": [
+    {
+      "title": "Choose the workload kind",
+      "text": "Pick the workload resource that guarantees exactly one Pod per node, and write its **kind** (the exact value of the `kind` field) as one line to /opt/course/8/kind.txt."
+    },
+    {
+      "title": "Create the agent",
+      "text": "In Namespace wren create that resource named node-sweeper with image `busybox:1.36`, command `sh -c 'while true; do cat /host/wren/inventory.txt; sleep 30; done'`, and Pod label `app=node-sweeper`.",
+      "warn": "Do **not** create a Deployment, ReplicaSet or StatefulSet for this."
+    },
+    {
+      "title": "Mount the node directory read-only",
+      "text": "Mount the node directory /tmp/ckad/wren into the container at /host/wren through a `hostPath` volume named inventory. The mount must be **read-only**."
+    },
+    {
+      "title": "Show it works",
+      "text": "`kubectl logs ds/node-sweeper` must show the `node inventory` line, and the resource must report **1 desired, 1 ready** on this single-node cluster."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-build", "kind": "value" },
+    { "label": "Namespace", "value": "wren", "kind": "resource" },
+    { "label": "Workload", "value": "node-sweeper", "kind": "resource" },
+    { "label": "Volume", "value": "inventory", "kind": "resource" },
+    { "label": "Image", "value": "busybox:1.36", "kind": "value" },
+    { "label": "Pod label", "value": "app=node-sweeper", "kind": "value" },
+    { "label": "Node path", "value": "/tmp/ckad/wren", "kind": "path" },
+    { "label": "Mount path", "value": "/host/wren", "kind": "path" },
+    { "label": "File", "value": "/opt/course/8/kind.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- kind.txt\"; cat -A /opt/course/8/kind.txt\necho \"--- daemonset: desired current ready\"; kubectl -n wren get ds node-sweeper -o jsonpath='{.status.desiredNumberScheduled} {.status.currentNumberScheduled} {.status.numberReady}{\"\\n\"}'\necho \"--- other kinds named node-sweeper (expect NotFound)\"; kubectl -n wren get deploy,rs,sts node-sweeper 2>&1 | grep -c NotFound\necho \"--- template: image command label\"; kubectl -n wren get ds node-sweeper -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].command} {.spec.template.metadata.labels.app}{\"\\n\"}'\necho \"--- volume: name hostPath type\"; kubectl -n wren get ds node-sweeper -o jsonpath='{range .spec.template.spec.volumes[*]}{.name} {.hostPath.path} {.hostPath.type}{\"\\n\"}{end}'\necho \"--- mount: name path readOnly\"; kubectl -n wren get ds node-sweeper -o jsonpath='{range .spec.template.spec.containers[0].volumeMounts[*]}{.name} {.mountPath} ro={.readOnly}{\"\\n\"}{end}'\necho \"--- pods: name node phase\"; kubectl -n wren get pods -l app=node-sweeper -o jsonpath='{range .items[*]}{.metadata.name} {.spec.nodeName} {.status.phase}{\"\\n\"}{end}'\necho \"--- logs\"; kubectl -n wren logs ds/node-sweeper --tail=1\necho \"--- write attempt (must be refused)\"; kubectl -n wren exec ds/node-sweeper -- sh -c 'touch /host/wren/probe 2>&1 || echo \"write refused\"'",
+  "passCriteria": [
+    "context: k8s-build",
+    "kind.txt: DaemonSet$",
+    "daemonset: 1 1 1",
+    "other kinds named node-sweeper: 3",
+    "template: busybox:1.36 [\"sh\",\"-c\",\"while true; do cat /host/wren/inventory.txt; sleep 30; done\"] node-sweeper",
+    "volume: inventory /tmp/ckad/wren followed by Directory, DirectoryOrCreate or nothing",
+    "mount: inventory /host/wren ro=true",
+    "pods: exactly one line, node-sweeper-xxxxx quantum Running",
+    "logs: node inventory quantum",
+    "write attempt: 'Read-only file system' and then 'write refused'"
+  ],
+  "method": "Match the need to the controller: one Pod per node that follows the node set is a DaemonSet (a Deployment counts replicas, not nodes; a StatefulSet gives identity and storage). kubectl has no create daemonset, so generate a Deployment with --dry-run, change the kind, and delete the fields a DaemonSet does not have (replicas, strategy). hostPath is a volume type; read-only is a property of the volumeMount, not of the volume.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-build\nk config set-context --current --namespace=wren\necho DaemonSet > /opt/course/8/kind.txt",
+      "explain": "Context and namespace first. Write the answer file immediately: the decision is made, and a forgotten file costs the same marks as a wrong one. The kind field is CamelCase: DaemonSet."
+    },
+    {
+      "cmd": "k create deploy node-sweeper --image=busybox:1.36 $do -- sh -c 'while true; do cat /host/wren/inventory.txt; sleep 30; done' > /opt/course/8/ds.yaml\nvim /opt/course/8/ds.yaml",
+      "explain": "There is no k create daemonset, but a Deployment skeleton is 90% of one: same apps/v1, same selector/template structure, labels already app=node-sweeper. In vim change kind to DaemonSet, delete the replicas line and the strategy block (DaemonSets use updateStrategy and reject replicas), then add the volume and mount."
+    },
+    {
+      "cmd": "cat <<'EOF' > /opt/course/8/ds.yaml\napiVersion: apps/v1\nkind: DaemonSet\nmetadata:\n  name: node-sweeper\n  namespace: wren\n  labels:\n    app: node-sweeper\nspec:\n  selector:\n    matchLabels:\n      app: node-sweeper\n  template:\n    metadata:\n      labels:\n        app: node-sweeper\n    spec:\n      containers:\n      - name: sweeper\n        image: busybox:1.36\n        command: [\"sh\", \"-c\", \"while true; do cat /host/wren/inventory.txt; sleep 30; done\"]\n        volumeMounts:\n        - name: inventory\n          mountPath: /host/wren\n          readOnly: true\n      volumes:\n      - name: inventory\n        hostPath:\n          path: /tmp/ckad/wren\n          type: Directory\nEOF\nk apply -f /opt/course/8/ds.yaml",
+      "explain": "The complete file. hostPath.path is the node directory; type: Directory makes the kubelet fail fast if it is missing instead of creating it. readOnly: true belongs on the volumeMount, which is what makes writes fail inside the container. One Pod per node is implicit: no replicas field exists."
+    },
+    {
+      "cmd": "k get ds,pods -o wide\nk logs ds/node-sweeper --tail=1",
+      "explain": "On this single-node cluster DESIRED, CURRENT and READY are all 1 and the Pod sits on quantum. k logs accepts ds/<name> and picks one of its Pods; the line proves the hostPath file is readable through the mount."
+    },
+    {
+      "cmd": "k exec ds/node-sweeper -- touch /host/wren/probe",
+      "explain": "Optional self-check: 'Read-only file system' confirms readOnly: true took effect. Had the mount been writable this would silently create a file on the node."
+    }
+  ],
+  "lessons": [
+    "One Pod per node, following node additions and removals: DaemonSet. Replicas: Deployment. Stable identity and per-Pod storage: StatefulSet.",
+    "No k create daemonset: generate a Deployment with $do, change kind, drop replicas and strategy.",
+    "readOnly: true goes on the volumeMount; hostPath.type: Directory makes a missing path an error rather than a silent mkdir.",
+    "k logs ds/<name> and k exec ds/<name> work like deploy/<name>.",
+    "Write the answer file as soon as you know the answer; cluster work can wait a second."
+  ],
+  "commonMistakes": [
+    "Creating a Deployment with replicas: 1 because 'it is a single node anyway'; the grader checks the kind.",
+    "Leaving replicas or strategy in the YAML after changing the kind and getting 'unknown field' from the API server.",
+    "Putting readOnly under hostPath (not a field there) instead of on the volumeMount.",
+    "Writing daemonset or Daemonset in kind.txt; the kind value is DaemonSet exactly.",
+    "Forgetting the namespace so the DaemonSet lands in app-build.",
+    "Mounting /tmp/ckad/wren at /host instead of /host/wren, so cat fails and the Pod loops with errors in its logs."
+  ]
+}

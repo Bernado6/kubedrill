@@ -1,0 +1,119 @@
+{
+  "id": "ckad-build-007",
+  "exam": "CKAD",
+  "domain": "Design and Build",
+  "topic": "Choose a StatefulSet with volumeClaimTemplates for per-Pod storage",
+  "set": 8,
+  "taskInSet": 2,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-build",
+  "namespace": "swift",
+  "tags": [
+    "statefulset",
+    "volumeClaimTemplates",
+    "headless-service",
+    "persistentvolumeclaim",
+    "local-path",
+    "WaitForFirstConsumer",
+    "ordered-startup",
+    "output-file"
+  ],
+  "requires": { "storageClass": "default" },
+  "concepts": [
+    "statefulset-volumeclaimtemplates-pvc-naming",
+    "headless-service-stable-network-identity",
+    "statefulset-ordered-pod-management",
+    "storageclass-waitforfirstconsumer"
+  ],
+  "setup": "kubectl config use-context k8s-build\nkubectl create ns swift 2>/dev/null\nkubectl label ns swift ckad=practice --overwrite\nkubectl -n swift delete sts ledger --ignore-not-found\nkubectl -n swift delete deploy ledger --ignore-not-found\nkubectl -n swift delete pvc data-ledger-0 data-ledger-1 --ignore-not-found\nmkdir -p /opt/course/7 && rm -f /opt/course/7/pvcs.txt /opt/course/7/kind.txt\nkubectl apply -f - <<'YAML'\napiVersion: v1\nkind: Service\nmetadata:\n  name: ledger\n  namespace: swift\n  labels:\n    app: ledger\nspec:\n  clusterIP: None\n  selector:\n    app: ledger\n  ports:\n  - name: http\n    port: 80\n    targetPort: 80\nYAML\ncat <<'YAML' > /opt/course/7/ledger-deploy.yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ledger\n  namespace: swift\n  labels:\n    app: ledger\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: ledger\n  template:\n    metadata:\n      labels:\n        app: ledger\n    spec:\n      containers:\n      - name: web\n        image: nginx:1.27-alpine\n        ports:\n        - containerPort: 80\nYAML\nclear && echo \"Task 2 ready. Start your timer.\"",
+  "situation": "Team swift runs a ledger service where **each replica must keep its own data on its own volume** and be reachable under a **stable per-Pod DNS name**. A headless Service ledger already exists in Namespace swift. A teammate drafted the workload at /opt/course/7/ledger-deploy.yaml as a **Deployment**, which is the wrong kind for this: Deployment replicas are interchangeable and would all share one PVC. Nothing from that file has been applied yet.",
+  "requirements": [
+    {
+      "title": "Create the StatefulSet",
+      "text": "Create a StatefulSet named ledger in Namespace swift with the same image `nginx:1.27-alpine`, **2** replicas, `serviceName: ledger` and Pod label `app: ledger`. It must have exactly one `volumeClaimTemplates` entry named data requesting **100Mi**, access mode `ReadWriteOnce`, using the **default StorageClass** (do not set storageClassName), mounted in the container at /usr/share/nginx/html. Both Pods must reach `Running`.",
+      "warn": "**Do not** create a Deployment named ledger (or any Deployment in swift). If you applied the draft file by mistake, delete it."
+    },
+    {
+      "title": "List the generated PVCs",
+      "text": "Write the names of the PersistentVolumeClaims the StatefulSet created, **one per line, sorted**, to /opt/course/7/pvcs.txt."
+    },
+    {
+      "title": "Name the workload kind",
+      "text": "Write **one line** with the Kubernetes workload kind that gives Pods a stable network identity and per-Pod persistent storage, exactly as the API spells it (`<kind>`), to /opt/course/7/kind.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-build", "kind": "value" },
+    { "label": "Namespace", "value": "swift", "kind": "resource" },
+    { "label": "StatefulSet", "value": "ledger", "kind": "resource" },
+    { "label": "Headless Service", "value": "ledger", "kind": "resource" },
+    { "label": "Claim template", "value": "data", "kind": "resource" },
+    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Mount path", "value": "/usr/share/nginx/html", "kind": "path" },
+    { "label": "Draft file", "value": "/opt/course/7/ledger-deploy.yaml", "kind": "path" },
+    { "label": "File 1", "value": "/opt/course/7/pvcs.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/7/kind.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- pvcs.txt\"; cat -A /opt/course/7/pvcs.txt\necho \"--- kind.txt\"; cat -A /opt/course/7/kind.txt\necho \"--- deployments in swift (must be empty)\"; kubectl -n swift get deploy -o name\necho \"--- sts: replicas ready serviceName\"; kubectl -n swift get sts ledger -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.spec.serviceName}{\"\\n\"}'\necho \"--- sts: selector template-labels image\"; kubectl -n swift get sts ledger -o jsonpath='{.spec.selector.matchLabels} {.spec.template.metadata.labels} {.spec.template.spec.containers[0].image}{\"\\n\"}'\necho \"--- sts: claim templates name modes storage sc\"; kubectl -n swift get sts ledger -o jsonpath='{range .spec.volumeClaimTemplates[*]}{.metadata.name} {.spec.accessModes} {.spec.resources.requests.storage} sc={.spec.storageClassName}{\"\\n\"}{end}'\necho \"--- sts: mounts\"; kubectl -n swift get sts ledger -o jsonpath='{range .spec.template.spec.containers[0].volumeMounts[*]}{.name}@{.mountPath}{\"\\n\"}{end}'\necho \"--- pods: name phase claim\"; kubectl -n swift get pods -l app=ledger -o jsonpath='{range .items[*]}{.metadata.name} {.status.phase} {.spec.volumes[*].persistentVolumeClaim.claimName}{\"\\n\"}{end}'\necho \"--- pvcs in swift: name phase sc capacity\"; kubectl -n swift get pvc -o jsonpath='{range .items[*]}{.metadata.name} {.status.phase} {.spec.storageClassName} {.status.capacity.storage}{\"\\n\"}{end}'\necho \"--- headless endpoints: hostnames\"; kubectl -n swift get endpointslice -l kubernetes.io/service-name=ledger -o jsonpath='{range .items[*].endpoints[*]}{.hostname} {end}{\"\\n\"}'",
+  "passCriteria": [
+    "context: k8s-build",
+    "pvcs.txt: exactly two lines, data-ledger-0$ then data-ledger-1$",
+    "kind.txt: StatefulSet$",
+    "deployments in swift: no output",
+    "sts: 2 2 ledger",
+    "sts selector/labels/image: {\"app\":\"ledger\"} {\"app\":\"ledger\"} nginx:1.27-alpine (extra labels are fine as long as app=ledger is present)",
+    "sts claim templates: exactly one line, data [\"ReadWriteOnce\"] 100Mi sc= (empty, meaning the default class)",
+    "sts mounts: data@/usr/share/nginx/html",
+    "pods: ledger-0 Running data-ledger-0 and ledger-1 Running data-ledger-1",
+    "pvcs in swift: data-ledger-0 Bound local-path 100Mi and data-ledger-1 Bound local-path 100Mi, nothing else",
+    "headless endpoints: ledger-0 ledger-1 (each Pod has its own hostname record behind the headless Service)"
+  ],
+  "method": "Pick the workload kind from the words in the task: 'each replica its own volume' and 'stable per-Pod DNS name' are the two things only a StatefulSet gives you, and they need a headless Service as its serviceName. There is no kubectl create generator for a StatefulSet, so get the YAML either from the kubernetes.io StatefulSet page (search 'statefulset', the nginx example has volumeClaimTemplates) or, faster here, by converting the Deployment file: change kind, add serviceName, add a volumeMount, and append volumeClaimTemplates, which is a list of PVC-like objects, not a volumes entry. Apply, then watch: the controller creates ledger-0 and its claim data-ledger-0 first and only starts ledger-1 once ledger-0 is Ready. The claim names follow <template>-<statefulset>-<ordinal>, so you can predict them before the cluster shows them.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-build\nk config set-context --current --namespace=swift\nk get svc,deploy,sts,pvc\ncat /opt/course/7/ledger-deploy.yaml",
+      "explain": "Context and namespace, then confirm the starting state: the headless Service ledger exists (CLUSTER-IP None), there is no Deployment, StatefulSet or PVC yet, and the draft file is a plain Deployment. Reading the draft tells you the image, replica count and labels you must keep."
+    },
+    {
+      "cmd": "echo StatefulSet > /opt/course/7/kind.txt\ncat -A /opt/course/7/kind.txt",
+      "explain": "Free marks first. StatefulSet is the kind that gives ordinal Pod names, per-Pod DNS through a headless Service and one PVC per Pod via volumeClaimTemplates. Spell it as the API does, capital S twice."
+    },
+    {
+      "cmd": "cp /opt/course/7/ledger-deploy.yaml /opt/course/7/ledger-sts.yaml\nvim /opt/course/7/ledger-sts.yaml",
+      "explain": "k create has generators for deploy, job, cronjob and more, but not for a StatefulSet. Converting the draft is quicker than fetching the docs example: change kind to StatefulSet, add spec.serviceName: ledger, add a volumeMounts entry on the container, and add spec.volumeClaimTemplates at the same level as template. The finished file follows."
+    },
+    {
+      "cmd": "cat <<'EOF' > /opt/course/7/ledger-sts.yaml\napiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: ledger\n  namespace: swift\n  labels:\n    app: ledger\nspec:\n  serviceName: ledger\n  replicas: 2\n  selector:\n    matchLabels:\n      app: ledger\n  template:\n    metadata:\n      labels:\n        app: ledger\n    spec:\n      containers:\n      - name: web\n        image: nginx:1.27-alpine\n        ports:\n        - containerPort: 80\n        volumeMounts:\n        - name: data\n          mountPath: /usr/share/nginx/html\n  volumeClaimTemplates:\n  - metadata:\n      name: data\n    spec:\n      accessModes:\n      - ReadWriteOnce\n      resources:\n        requests:\n          storage: 100Mi\nEOF\nk apply -f /opt/course/7/ledger-sts.yaml",
+      "explain": "The complete file. serviceName must match the headless Service so each Pod gets <pod>.ledger.swift.svc DNS. volumeClaimTemplates is a list of PVC templates: metadata.name is the template name (data) and spec is an ordinary PVC spec. No storageClassName means the cluster default (local-path on k3s) is used; writing storageClassName: local-path would also work but is not portable. The volumeMount references the template name, there is no spec.template.spec.volumes entry at all."
+    },
+    {
+      "cmd": "k get sts,pods,pvc -w",
+      "explain": "Watch the controller work in order: ledger-0 and data-ledger-0 appear first; the claim sits Pending until the Pod is scheduled because local-path uses WaitForFirstConsumer, then binds; only when ledger-0 is Ready does ledger-1 with data-ledger-1 appear. On a single node this takes 20-40 seconds. Ctrl-C when the StatefulSet shows 2/2."
+    },
+    {
+      "cmd": "k get pvc -o jsonpath='{range .items[*]}{.metadata.name}{\"\\n\"}{end}' | sort > /opt/course/7/pvcs.txt\ncat -A /opt/course/7/pvcs.txt",
+      "explain": "jsonpath with range prints one bare name per line (k get pvc -o name would prefix persistentvolumeclaim/). sort satisfies the 'sorted' wording. The names data-ledger-0 and data-ledger-1 follow <template>-<statefulset>-<ordinal>; you could type them by hand, but reading them from the cluster proves they exist. cat -A shows the two $ line ends and no stray characters."
+    }
+  ],
+  "lessons": [
+    "StatefulSet when each replica needs its own PVC or a stable DNS name; Deployment when replicas are interchangeable. The task wording decides the kind.",
+    "No k create generator for StatefulSet: convert a Deployment (kind, serviceName, volumeClaimTemplates) or copy the kubernetes.io example.",
+    "volumeClaimTemplates lives under spec next to template, not under template.spec.volumes; the container's volumeMount uses the template name.",
+    "Generated PVC names are <template>-<sts>-<ordinal>: data-ledger-0, data-ledger-1. Predict them, then verify with k get pvc.",
+    "StatefulSet Pods start one at a time in ordinal order; a slow ledger-0 means ledger-1 does not exist yet, which is normal, not a bug.",
+    "With WaitForFirstConsumer a PVC stays Pending until its Pod is scheduled; that is expected for seconds, not a failure.",
+    "Deleting a StatefulSet does not delete its PVCs; they persist for a re-created StatefulSet with the same name."
+  ],
+  "commonMistakes": [
+    "Applying the draft file as-is, which creates a Deployment named ledger that the grader forbids; the extra Pods also get labelled app=ledger and pollute the headless Service.",
+    "Forgetting spec.serviceName, which the API rejects for a StatefulSet, or pointing it at a non-existent Service so Pods get no DNS records.",
+    "Putting the claim under template.spec.volumes with persistentVolumeClaim.claimName, which makes all replicas share one PVC (that is the Deployment behaviour the task is moving away from).",
+    "Setting storageClassName: \"\" in the template, which disables dynamic provisioning so the claims stay Pending forever.",
+    "Changing the template name to something other than data, so the PVCs are called <other>-ledger-0 and pvcs.txt does not match.",
+    "Writing pvcs.txt from k get pvc -o name (persistentvolumeclaim/ prefix) or with the header line from the table output.",
+    "Writing statefulset or sts in kind.txt instead of the API spelling StatefulSet.",
+    "Forgetting -n swift so the StatefulSet lands in app-build, where there is no Service named ledger."
+  ]
+}

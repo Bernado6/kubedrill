@@ -1,0 +1,110 @@
+{
+  "id": "ckad-deploy-007",
+  "exam": "CKAD",
+  "domain": "Deployment",
+  "topic": "Strategy fields: exact maxSurge/maxUnavailable, minReadySeconds, progressDeadlineSeconds, Recreate",
+  "set": 9,
+  "taskInSet": 2,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-deploy",
+  "namespace": "rhine",
+  "tags": [
+    "deployment",
+    "strategy",
+    "maxSurge",
+    "maxUnavailable",
+    "minReadySeconds",
+    "progressDeadlineSeconds",
+    "recreate",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "rolling-update-strategy-fields",
+    "recreate-vs-rollingupdate",
+    "kubectl-patch-vs-edit"
+  ],
+  "setup": "kubectl config use-context k8s-deploy\nkubectl create ns rhine\nkubectl label ns rhine ckad=practice --overwrite\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: gateway\n  namespace: rhine\nspec:\n  replicas: 4\n  selector:\n    matchLabels:\n      app: gateway\n  template:\n    metadata:\n      labels:\n        app: gateway\n    spec:\n      containers:\n      - name: gateway\n        image: nginx:1.26-alpine\n        ports:\n        - containerPort: 80\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ledger\n  namespace: rhine\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: ledger\n  template:\n    metadata:\n      labels:\n        app: ledger\n    spec:\n      containers:\n      - name: ledger\n        image: busybox:1.36\n        command: [\"sh\", \"-c\", \"while true; do echo ledger; sleep 30; done\"]\nYAML\nkubectl -n rhine rollout status deploy gateway --timeout=180s\nkubectl -n rhine rollout status deploy ledger --timeout=180s\nclear && echo \"Task 2 ready. Start your timer.\"",
+  "situation": "Two Deployments in Namespace rhine use the default update strategy. The platform team wants gateway to roll **one Pod at a time with no capacity loss**, and ledger, which holds a lock on a shared file, to **never run two versions at once**.",
+  "requirements": [
+    {
+      "title": "Tune the gateway rollout",
+      "text": "Configure Deployment gateway with exactly `maxSurge: 1`, `maxUnavailable: 0`, `minReadySeconds: 5` and `progressDeadlineSeconds: 120`. The strategy type must stay `RollingUpdate`."
+    },
+    {
+      "title": "Roll gateway forward",
+      "text": "With those settings in place, update the image of container `gateway` in Deployment gateway to `nginx:1.27-alpine`. The rollout must **complete**: 4/4 Pods Ready on the new image.",
+      "warn": "**Do not** change the replica count of either Deployment."
+    },
+    {
+      "title": "Recreate for ledger",
+      "text": "Change Deployment ledger to the `Recreate` strategy. Its image and command must stay as they are."
+    },
+    {
+      "title": "Record the strategy",
+      "text": "Write the gateway strategy **exactly as** `kubectl get deploy gateway -o jsonpath='{.spec.strategy}'` prints it to /opt/course/7/strategy.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-deploy", "kind": "value" },
+    { "label": "Namespace", "value": "rhine", "kind": "resource" },
+    { "label": "Deployment 1 (container has the same name)", "value": "gateway", "kind": "resource" },
+    { "label": "Deployment 2 (container has the same name)", "value": "ledger", "kind": "resource" },
+    { "label": "New image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Strategy values", "value": "maxSurge=1 maxUnavailable=0 minReadySeconds=5 progressDeadlineSeconds=120", "kind": "value" },
+    { "label": "Ledger strategy", "value": "Recreate", "kind": "value" },
+    { "label": "File", "value": "/opt/course/7/strategy.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- gateway strategy\"; kubectl -n rhine get deploy gateway -o jsonpath='{.spec.strategy}{\"\\n\"}'\necho \"--- gateway minReady progressDeadline replicas\"; kubectl -n rhine get deploy gateway -o jsonpath='{.spec.minReadySeconds} {.spec.progressDeadlineSeconds} {.spec.replicas}{\"\\n\"}'\necho \"--- gateway image ready available\"; kubectl -n rhine get deploy gateway -o jsonpath='{.spec.template.spec.containers[0].image} {.status.readyReplicas} {.status.availableReplicas}{\"\\n\"}'\necho \"--- gateway pod images\"; kubectl -n rhine get pods -l app=gateway -o jsonpath='{range .items[*]}{.spec.containers[0].image}{\"\\n\"}{end}' | sort | uniq -c\necho \"--- gateway progressing condition\"; kubectl -n rhine get deploy gateway -o jsonpath='{.status.conditions[?(@.type==\"Progressing\")].reason}{\"\\n\"}'\necho \"--- ledger strategy\"; kubectl -n rhine get deploy ledger -o jsonpath='{.spec.strategy}{\"\\n\"}'\necho \"--- ledger image replicas ready\"; kubectl -n rhine get deploy ledger -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.replicas} {.status.readyReplicas}{\"\\n\"}'\necho \"--- strategy.txt\"; cat -A /opt/course/7/strategy.txt",
+  "passCriteria": [
+    "context: k8s-deploy",
+    "gateway strategy: {\"rollingUpdate\":{\"maxSurge\":1,\"maxUnavailable\":0},\"type\":\"RollingUpdate\"} (quoted \"1\" and \"0\" are also accepted, the API treats them the same)",
+    "gateway minReady progressDeadline replicas: 5 120 4",
+    "gateway image ready available: nginx:1.27-alpine 4 4",
+    "gateway pod images: one line, 4 nginx:1.27-alpine",
+    "gateway progressing condition: NewReplicaSetAvailable",
+    "ledger strategy: {\"type\":\"Recreate\"} with no rollingUpdate key",
+    "ledger image replicas ready: busybox:1.36 2 2",
+    "strategy.txt: identical to the gateway strategy line"
+  ],
+  "method": "Strategy fields live under spec (minReadySeconds, progressDeadlineSeconds) and spec.strategy.rollingUpdate (maxSurge, maxUnavailable); none of them is a Pod template change, so setting them does not trigger a rollout, the image change afterwards does. k patch with a merge patch sets several fields in one line; k edit works too. Switching to Recreate requires removing the rollingUpdate block, because the API rejects rollingUpdate parameters on a Recreate strategy: set it to null in a patch or delete the lines in the editor.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-deploy\nk config set-context --current --namespace=rhine\nk get deploy gateway -o jsonpath='{.spec.strategy} {.spec.minReadySeconds} {.spec.progressDeadlineSeconds}{\"\\n\"}'",
+      "explain": "Namespace first, then read the current values: the default is 25%/25% surge and unavailability, no minReadySeconds, progressDeadlineSeconds 600. Knowing the starting point makes the patch obvious."
+    },
+    {
+      "cmd": "k patch deploy gateway -p '{\"spec\":{\"minReadySeconds\":5,\"progressDeadlineSeconds\":120,\"strategy\":{\"type\":\"RollingUpdate\",\"rollingUpdate\":{\"maxSurge\":1,\"maxUnavailable\":0}}}}'",
+      "explain": "One merge patch sets all four fields. The JSON numbers become integers in the object, so jsonpath later prints 1 and 0 unquoted. The patch touches no template field, so no new ReplicaSet is created. Alternative: k edit deploy gateway and type the four lines; wrong indentation there is the usual time sink."
+    },
+    {
+      "cmd": "k set image deploy gateway gateway=nginx:1.27-alpine\nk rollout status deploy gateway",
+      "explain": "set image takes <container>=<image>; the container shares the Deployment's name, gateway. With surge 1 and unavailable 0 the controller adds one new Pod, waits until it has been Ready for minReadySeconds (5 s), then removes one old Pod, four times over: expect 30 to 60 seconds. rollout status returns when the Deployment is fully available, well inside the 120 s progress deadline."
+    },
+    {
+      "cmd": "k patch deploy ledger -p '{\"spec\":{\"strategy\":{\"type\":\"Recreate\",\"rollingUpdate\":null}}}'",
+      "explain": "Setting rollingUpdate to null deletes the block; without that the API server answers 'may not be specified when strategy type is Recreate'. In k edit the same means deleting the rollingUpdate lines, not just changing the type. Changing the strategy alone does not restart ledger's Pods."
+    },
+    {
+      "cmd": "k get deploy gateway -o jsonpath='{.spec.strategy}' > /opt/course/7/strategy.txt\ncat -A /opt/course/7/strategy.txt\nk get deploy ledger -o jsonpath='{.spec.strategy}{\"\\n\"}'",
+      "explain": "Redirect the exact jsonpath the task names, so the file is the compact JSON map in the server's key order. The ledger line should read {\"type\":\"Recreate\"} only."
+    }
+  ],
+  "lessons": [
+    "maxSurge/maxUnavailable live under spec.strategy.rollingUpdate; minReadySeconds and progressDeadlineSeconds under spec directly.",
+    "Recreate needs rollingUpdate removed: patch it to null or delete the lines in k edit.",
+    "Strategy changes do not roll Pods; only template changes do, so set the strategy first and then change the image.",
+    "maxUnavailable 0 plus maxSurge 1 plus minReadySeconds means one Pod at a time with a pause; budget the wait in the time cap.",
+    "k patch with a merge patch sets several non-template fields in one line without the stale-YAML risk."
+  ],
+  "commonMistakes": [
+    "Changing type to Recreate in k edit and leaving the rollingUpdate block, then fighting the validation error.",
+    "Putting minReadySeconds or progressDeadlineSeconds under strategy.rollingUpdate instead of spec.",
+    "Setting the image before the strategy, so the rollout ran with the default 25% values.",
+    "Forgetting the namespace and patching nothing (NotFound).",
+    "Hand-typing strategy.txt with spaces or a different key order instead of redirecting the jsonpath.",
+    "Breaking the patch JSON quoting in the shell (an unclosed single quote leaves the > prompt)."
+  ]
+}

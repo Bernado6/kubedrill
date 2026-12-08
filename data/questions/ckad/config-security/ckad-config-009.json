@@ -1,0 +1,108 @@
+{
+  "id": "ckad-config-009",
+  "exam": "CKAD",
+  "domain": "Configuration and Security",
+  "topic": "Discover a CRD and create a custom resource",
+  "set": 7,
+  "taskInSet": 4,
+  "weightPercent": 5,
+  "capMinutes": 5,
+  "kind": "build",
+  "context": "k8s-config",
+  "namespace": "nickel",
+  "tags": [
+    "crd",
+    "custom-resource",
+    "explain",
+    "api-resources",
+    "jsonpath",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "crd-kind-vs-resource-vs-shortname",
+    "kubectl-explain-for-unknown-apis",
+    "structural-schema-validation"
+  ],
+  "setup": "kubectl config use-context k8s-config\nkubectl create ns nickel 2>/dev/null\nkubectl label ns nickel ckad=practice --overwrite\nkubectl apply -f - <<'YAML'\napiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nmetadata:\n  name: backups.ckad.example.com\n  labels:\n    ckad: practice\nspec:\n  group: ckad.example.com\n  scope: Namespaced\n  names:\n    plural: backups\n    singular: backup\n    kind: Backup\n    shortNames:\n    - bk\n  versions:\n  - name: v1\n    served: true\n    storage: true\n    subresources:\n      status: {}\n    schema:\n      openAPIV3Schema:\n        type: object\n        properties:\n          spec:\n            type: object\n            required:\n            - source\n            properties:\n              source:\n                type: string\n                description: Connection URI of the database to back up.\n              schedule:\n                type: string\n                description: Cron expression saying when the backup runs.\n              retentionDays:\n                type: integer\n                minimum: 1\n                maximum: 90\n                description: Number of days a backup is kept, 1 to 90.\n          status:\n            type: object\n            properties:\n              lastRun:\n                type: string\nYAML\nkubectl wait --for=condition=Established crd/backups.ckad.example.com --timeout=60s\nkubectl -n nickel delete backup nightly-db --ignore-not-found\nclear && echo \"Task 4 ready. Start your timer.\"",
+  "situation": "A backup operator installed a CustomResourceDefinition in API group `ckad.example.com`. The team in Namespace nickel wants their database backed up every night, but **nobody remembers the field names**.",
+  "requirements": [
+    {
+      "title": "Find the CRD",
+      "text": "Find the CustomResourceDefinition in API group `ckad.example.com` and write its **short name** as the **first line** of /opt/course/9/backup.txt."
+    },
+    {
+      "title": "Discover the fields",
+      "text": "Use `kubectl explain` on that kind to learn the names and constraints of its spec fields."
+    },
+    {
+      "title": "Create the backup object",
+      "text": "Create an object of that kind named nightly-db in Namespace nickel with source `postgres://db.nickel.svc`, schedule `0 2 * * *` and a retention of `14` days, using the field names from the CRD."
+    },
+    {
+      "title": "Read back the retention",
+      "text": "Append the retention value **as read back from the cluster with jsonpath** as the **second line** of /opt/course/9/backup.txt. The file must contain exactly **two lines**."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-config", "kind": "value" },
+    { "label": "Namespace", "value": "nickel", "kind": "resource" },
+    { "label": "API group", "value": "ckad.example.com", "kind": "value" },
+    { "label": "Object", "value": "nightly-db", "kind": "resource" },
+    { "label": "source", "value": "postgres://db.nickel.svc", "kind": "value" },
+    { "label": "schedule", "value": "0 2 * * *", "kind": "value" },
+    { "label": "retention", "value": "14", "kind": "value" },
+    { "label": "File", "value": "/opt/course/9/backup.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- crd\"; kubectl get crd backups.ckad.example.com -o jsonpath='{.spec.names.kind} {.spec.names.plural} {.spec.names.shortNames[0]} {.spec.scope}{\"\\n\"}'\necho \"--- object spec\"; kubectl -n nickel get backup nightly-db -o jsonpath='{.spec}{\"\\n\"}'\necho \"--- short name resolves\"; kubectl -n nickel get bk\necho \"--- backup.txt\"; cat -A /opt/course/9/backup.txt\necho \"--- line count\"; wc -l < /opt/course/9/backup.txt",
+  "passCriteria": [
+    "crd: Backup backups bk Namespaced",
+    "object spec: {\"retentionDays\":14,\"schedule\":\"0 2 * * *\",\"source\":\"postgres://db.nickel.svc\"}",
+    "short name resolves: a table with nightly-db",
+    "backup.txt: bk$ then 14$",
+    "line count: 2"
+  ],
+  "method": "An unknown API is explored the same way as a built-in one: k api-resources with --api-group lists kind, resource name and short names; k explain <kind>.spec lists the fields, their types and the description text where constraints such as ranges usually appear. Then write the manifest with apiVersion <group>/<version> and the Kind from the CRD, apply it, and let the schema tell you if a value is out of range. Read values back with jsonpath on the object itself.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-config\nk config set-context --current --namespace=nickel",
+      "explain": "Switch context and default to nickel; the CRD is Namespaced, so the object must be created in the task namespace."
+    },
+    {
+      "cmd": "k api-resources --api-group=ckad.example.com",
+      "explain": "Lists every resource in the group with NAME (backups), SHORTNAMES (bk), APIVERSION (ckad.example.com/v1), NAMESPACED and KIND (Backup). k get crd | grep ckad.example.com finds the same object by name."
+    },
+    {
+      "cmd": "k get crd backups.ckad.example.com -o jsonpath='{.spec.names.shortNames[0]}{\"\\n\"}' > /opt/course/9/backup.txt\ncat /opt/course/9/backup.txt",
+      "explain": "Writes bk as the first line, taken from the CRD itself rather than retyped. The {\"\\n\"} gives the newline so the next append lands on line 2."
+    },
+    {
+      "cmd": "k explain backup.spec",
+      "explain": "Shows source (string, required), schedule (string) and retentionDays (integer, 1 to 90 per its description). The kind name works because no other API has a kind called backup; if it were ambiguous, k explain backups.ckad.example.com.spec or k explain bk.spec pins the right one."
+    },
+    {
+      "cmd": "cat <<'EOF' > /opt/course/9/nightly-db.yaml\napiVersion: ckad.example.com/v1\nkind: Backup\nmetadata:\n  name: nightly-db\n  namespace: nickel\nspec:\n  source: postgres://db.nickel.svc\n  schedule: \"0 2 * * *\"\n  retentionDays: 14\nEOF\nk apply -f /opt/course/9/nightly-db.yaml",
+      "explain": "apiVersion is group/version from the CRD, kind is Backup (capital, singular). The schedule is quoted so YAML keeps it a string. retentionDays must be an integer between 1 and 90; 100 would be refused by the schema with 'should be less than or equal to 90'."
+    },
+    {
+      "cmd": "k get backup nightly-db -o jsonpath='{.spec.retentionDays}{\"\\n\"}' >> /opt/course/9/backup.txt\ncat -A /opt/course/9/backup.txt",
+      "explain": "Reads the stored value back from the cluster and appends it with >>. A single > would overwrite line 1 and leave a one-line file. cat -A shows both lines end in $, no stray spaces."
+    }
+  ],
+  "lessons": [
+    "k api-resources --api-group=<group> gives kind, resource name and short names in one table; k explain <kind>.spec gives the fields.",
+    "Kind is Backup, resource is backups, short name is bk: kubectl get accepts any of them, the manifest needs the Kind.",
+    "apiVersion for a custom resource is <group>/<version> from the CRD, never plain v1.",
+    "The CRD schema validates at admission: integers outside minimum/maximum and missing required fields are refused with a precise message.",
+    "Build multi-line answer files with > for the first line and >> for the rest, then cat -A to check."
+  ],
+  "commonMistakes": [
+    "Creating the object in default because the namespace was never set; k get bk in nickel shows nothing.",
+    "Writing kind: backup or kind: backups; the Kind is case-sensitive and singular.",
+    "Using apiVersion: v1 or ckad.example.com (without /v1) and getting 'no matches for kind'.",
+    "Leaving 0 2 * * * unquoted and worrying it will parse wrongly, or quoting the integer so 14 becomes a string and fails the schema.",
+    "Overwriting line 1 with > instead of appending with >>, leaving only 14 in the file.",
+    "Typing the number 14 by hand instead of reading it back with jsonpath, then forgetting the newline so the file has one line.",
+    "Guessing field names (retention, retentionPeriod) instead of running k explain, and losing time to unknown field errors."
+  ]
+}

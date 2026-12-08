@@ -1,0 +1,116 @@
+{
+  "id": "ckad-net-008",
+  "exam": "CKAD",
+  "domain": "Services and Networking",
+  "topic": "Fix an Ingress that returns 404: class, host and path",
+  "set": 6,
+  "taskInSet": 3,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "fix-the-broken-thing",
+  "context": "k8s-net",
+  "namespace": "neptune",
+  "tags": [
+    "ingress",
+    "traefik",
+    "ingressClassName",
+    "host-header",
+    "pathType",
+    "debug",
+    "curl",
+    "output-file"
+  ],
+  "requires": { "ingressController": "traefik" },
+  "concepts": [
+    "ingress-class-selects-the-controller",
+    "ingress-host-rules-match-the-host-header",
+    "ingress-pathtype-prefix-vs-exact"
+  ],
+  "setup": "kubectl config use-context k8s-net\nkubectl create ns neptune 2>/dev/null\nkubectl label ns neptune ckad=practice --overwrite\nkubectl -n neptune delete ingress portal --ignore-not-found\nkubectl apply -f - <<'YAML'\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: portal-html\n  namespace: neptune\ndata:\n  index.html: \"portal home\\n\"\n  portal: \"portal ok\\n\"\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: portal\n  namespace: neptune\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: portal\n  template:\n    metadata:\n      labels:\n        app: portal\n    spec:\n      containers:\n      - name: web\n        image: nginx:1.27-alpine\n        ports:\n        - containerPort: 80\n        volumeMounts:\n        - name: html\n          mountPath: /usr/share/nginx/html\n      volumes:\n      - name: html\n        configMap:\n          name: portal-html\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: portal\n  namespace: neptune\nspec:\n  selector:\n    app: portal\n  ports:\n  - port: 80\n    targetPort: 80\n---\napiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: portal\n  namespace: neptune\nspec:\n  ingressClassName: nginx\n  rules:\n  - host: portal.internal\n    http:\n      paths:\n      - path: /portal/\n        pathType: Exact\n        backend:\n          service:\n            name: portal\n            port:\n              number: 80\nYAML\nkubectl -n neptune rollout status deploy portal --timeout=180s\nclear && echo \"Set 6 Task 3 ready. Start your timer.\"",
+  "situation": "In Namespace neptune, Ingress portal is meant to expose Service portal on host `portal.local` under path `/portal`, but every request **returns 404**. The Deployment and Service are known good; the Ingress was copied from another cluster and edited by hand.",
+  "requirements": [
+    {
+      "title": "Record the broken status",
+      "text": "**Before changing anything**, run `curl -s -o /dev/null -w '%{http_code}' -H 'Host: portal.local' http://localhost/portal` on the node and write the result as the line `before: <code>` to the file /opt/course/8/status.txt."
+    },
+    {
+      "title": "Fix the Ingress",
+      "text": "Fix Ingress portal **in place** (keep its name) so that host `portal.local`, path `/portal` with pathType `Prefix` reaches Service portal on port `80` and the curl above returns **200**. The Ingress must use `ingressClassName: traefik`.",
+      "warn": "**Do not change** Service portal or Deployment portal, and do not change the curl command to make it pass."
+    },
+    {
+      "title": "Record the fixed status",
+      "text": "Run the same curl again and **append** the line `after: <code>` as the **second line** of /opt/course/8/status.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-net", "kind": "value" },
+    { "label": "Namespace", "value": "neptune", "kind": "resource" },
+    { "label": "Ingress", "value": "portal", "kind": "resource" },
+    { "label": "Ingress class", "value": "traefik", "kind": "value" },
+    { "label": "Host", "value": "portal.local", "kind": "value" },
+    { "label": "Path", "value": "/portal", "kind": "value" },
+    { "label": "Path type", "value": "Prefix", "kind": "value" },
+    { "label": "Service", "value": "portal", "kind": "resource" },
+    { "label": "Service port", "value": "80", "kind": "value" },
+    { "label": "Deployment", "value": "portal", "kind": "resource" },
+    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "File", "value": "/opt/course/8/status.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- ingress class host path pathType backend\"; kubectl -n neptune get ingress portal -o jsonpath='{.spec.ingressClassName} {.spec.rules[0].host} {.spec.rules[0].http.paths[0].path} {.spec.rules[0].http.paths[0].pathType} {.spec.rules[0].http.paths[0].backend.service.name}:{.spec.rules[0].http.paths[0].backend.service.port.number}{\"\\n\"}'\necho \"--- rule and path count\"; kubectl -n neptune get ingress portal -o jsonpath='rules={.spec.rules[*].host} paths={.spec.rules[*].http.paths[*].path}{\"\\n\"}'\necho \"--- service untouched\"; kubectl -n neptune get svc portal -o jsonpath='{.spec.ports[0].port} {.spec.ports[0].targetPort} {.spec.selector}{\"\\n\"}'\necho \"--- deployment untouched\"; kubectl -n neptune get deploy portal -o jsonpath='{.metadata.generation}{\"\\n\"}'\necho \"--- created at / generation (deploy first, ingress edited: gen 2; ingress recreated: later time, gen 1)\"; kubectl -n neptune get deploy/portal ingress/portal -o jsonpath='{range .items[*]}{.kind} {.metadata.creationTimestamp} gen={.metadata.generation}{\"\\n\"}{end}'\necho \"--- live status portal.local\"; curl -s -o /dev/null -w '%{http_code}\\n' -H 'Host: portal.local' http://localhost/portal\necho \"--- live status portal.internal (old host, should no longer match)\"; curl -s -o /dev/null -w '%{http_code}\\n' -H 'Host: portal.internal' http://localhost/portal\necho \"--- status.txt\"; cat -A /opt/course/8/status.txt",
+  "passCriteria": [
+    "ingress line: traefik portal.local /portal Prefix portal:80",
+    "rule and path count: rules=portal.local paths=/portal (one host, one path; a second rule for portal.internal left behind is a fail)",
+    "service untouched: 80 80 {\"app\":\"portal\"}",
+    "deployment untouched: generation 1",
+    "created at: Deployment first; Ingress gen=2 with its setup timestamp means edited in place (preferred); a later Ingress timestamp with gen=1 means it was recreated, which still passes but note it",
+    "live status portal.local: 200",
+    "live status portal.internal: 404",
+    "status.txt: exactly two lines, before: 404$ then after: 200$"
+  ],
+  "method": "An Ingress that 404s has either not been programmed at all or is matching on something other than what you send. Walk the three joints in order and compare each with the other side: ingressClassName against k get ingressclass (a class no controller owns means the rule is never programmed), the host against the Host header you curl (a host rule is an exact string match), and the path plus pathType against the URL (Exact matches one literal path, Prefix matches the path and everything under it). Fix every wrong field in one k edit, then re-run the exact curl from the task.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-net\nk config set-context --current --namespace=neptune",
+      "explain": "Switch to the task's context and make neptune the default namespace, so every get and edit hits the right Ingress."
+    },
+    {
+      "cmd": "printf 'before: %s\\n' \"$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: portal.local' http://localhost/portal)\" > /opt/course/8/status.txt\ncat /opt/course/8/status.txt",
+      "explain": "Capture the broken state first, exactly in the shape asked: -o /dev/null drops the body, -w prints only the code, printf wraps it as before: 404 with a newline. Doing this before any fix is the whole point of requirement 1."
+    },
+    {
+      "cmd": "k get ingressclass\nk describe ingress portal",
+      "explain": "Compare the Ingress with the other side of every joint. ingressclass shows only traefik exists, yet the Ingress says nginx, so no controller programs it (fault 1). The rule host is portal.internal while the task and the curl use portal.local (fault 2). The path is /portal/ with pathType Exact, which only matches the literal /portal/ and never /portal; the task wants /portal Prefix (fault 3). The backend portal:80 matches k get svc, so leave it."
+    },
+    {
+      "cmd": "k edit ingress portal",
+      "explain": "Fix all three fields in one pass: ingressClassName: traefik, host: portal.local, path: /portal, pathType: Prefix, then :wq. k edit keeps the object's name and uid and avoids the resourceVersion Conflict you get from re-applying stale get -o yaml output."
+    },
+    {
+      "cmd": "k describe ingress portal\ncurl -s -o /dev/null -w '%{http_code}\\n' -H 'Host: portal.local' http://localhost/portal",
+      "explain": "describe should now show host portal.local, path /portal and the backend with a Pod endpoint in brackets, and the curl with the Host header should return 200. If it still 404s, re-read the three joints rather than guessing."
+    },
+    {
+      "cmd": "printf 'after: %s\\n' \"$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: portal.local' http://localhost/portal)\" >> /opt/course/8/status.txt\ncat /opt/course/8/status.txt",
+      "explain": ">> appends, so the file keeps before: 404 on line 1 and gains after: 200 on line 2. A single > here would overwrite the before line and fail the file check."
+    }
+  ],
+  "lessons": [
+    "404 from an Ingress means check ingressClassName against k get ingressclass first: a wrong class means no controller ever programs the rule.",
+    "A host rule is an exact match on the Host header: portal.internal never answers a request for portal.local. Compare the rule host with the host in the task's curl.",
+    "pathType Exact on /portal/ matches only that literal string; Prefix on /portal matches /portal and /portal/...; read the pathType, not just the path.",
+    "Fix every wrong field in a single k edit; it keeps the name and avoids resourceVersion conflicts.",
+    "Record before and after with printf and %{http_code}, > for the first line and >> for the second.",
+    "Inspect both sides of each mismatch: Ingress vs ingressclass, rule host vs Host header, path and pathType vs the URL you curl."
+  ],
+  "commonMistakes": [
+    "Forgetting the namespace, so k get ingress shows nothing and you assume the Ingress is missing.",
+    "Fixing the class and the path but skimming past the host, so Traefik programs the rule for portal.internal and the task's curl still returns 404.",
+    "Changing the curl Host header to portal.internal to get a 200 instead of fixing the Ingress; the checks curl portal.local.",
+    "Setting pathType Prefix but leaving the trailing slash in /portal/, which fails the exact-field check.",
+    "Adding a second rule for portal.local instead of correcting the existing one, leaving the wrong host in the object.",
+    "Applying get -o yaml output with resourceVersion still in it and hitting a Conflict, then deleting and recreating under time pressure.",
+    "Running curl without the Host header, which returns 404 before and after the fix and hides whether the fix worked.",
+    "Writing status.txt with > both times, or with the bare code instead of the before: / after: prefix."
+  ]
+}

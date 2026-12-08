@@ -1,0 +1,159 @@
+{
+  "id": "ckad-obs-013",
+  "exam": "CKAD",
+  "domain": "Observability and Maintenance",
+  "topic": "Pending Pod because of its PersistentVolumeClaim",
+  "set": 15,
+  "taskInSet": 3,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "fix-the-broken-thing",
+  "context": "k8s-obs",
+  "namespace": "shasta",
+  "tags": [
+    "pending",
+    "pvc",
+    "storageclass",
+    "failedscheduling",
+    "waitforfirstconsumer",
+    "events",
+    "immutable-spec",
+    "output-file"
+  ],
+  "requires": {
+    "storageClass": "default"
+  },
+  "concepts": [
+    "pvc-binding-and-storageclasses",
+    "pending-pod-triage-with-events",
+    "immutable-fields-delete-and-recreate"
+  ],
+  "setup": "kubectl config use-context k8s-obs\nkubectl create ns shasta 2>/dev/null\nkubectl label ns shasta ckad=practice --overwrite\nkubectl -n shasta delete deploy cache --ignore-not-found 2>/dev/null\nkubectl -n shasta delete pvc cache-claim scratch-claim --ignore-not-found 2>/dev/null\nkubectl apply -f - <<'YAML'\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: cache-claim\n  namespace: shasta\nspec:\n  accessModes: [\"ReadWriteOnce\"]\n  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 1Gi\n---\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: scratch-claim\n  namespace: shasta\nspec:\n  accessModes: [\"ReadWriteOnce\"]\n  resources:\n    requests:\n      storage: 500Mi\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: cache\n  namespace: shasta\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: cache\n  template:\n    metadata:\n      labels:\n        app: cache\n    spec:\n      containers:\n      - name: cache\n        image: nginx:1.27-alpine\n        ports:\n        - containerPort: 80\n        volumeMounts:\n        - name: data\n          mountPath: /usr/share/nginx/html\n      volumes:\n      - name: data\n        persistentVolumeClaim:\n          claimName: cache-claim\nYAML\nsleep 10\nclear && echo \"Set 15 Task 3 ready. Start your timer.\"",
+  "situation": "Deployment cache in Namespace shasta mounts PersistentVolumeClaim cache-claim, but its Pod has been **Pending since the rollout**. A second claim, scratch-claim, exists in the same Namespace and is also Pending; nobody mounts it yet. The cluster has **one StorageClass**, the default `local-path`, and the platform team will **not** add another.",
+  "requirements": [
+    {
+      "title": "Record the cause first",
+      "text": "Before changing anything, write two lines to /opt/course/13/why.txt: line 1 the **reason** of the Pod event that explains why the cache Pod is not scheduled (as shown by `kubectl describe pod` or `kubectl get events`), line 2 the **STATUS** of PVC cache-claim **exactly as `kubectl get pvc cache-claim` prints it**."
+    },
+    {
+      "title": "Make the claim bind",
+      "text": "Fix the problem so that cache-claim is `Bound` using the cluster's **default StorageClass** and the Pod of Deployment cache is `Running`. The claim must **keep its name** cache-claim, its size `1Gi` and access mode `ReadWriteOnce`.",
+      "warn": "**Do not create a StorageClass** and **do not change** the claimName or the volume mount in Deployment cache."
+    },
+    {
+      "title": "Record the bound class",
+      "text": "Write the **STORAGECLASS** column value of the PersistentVolume bound to cache-claim, as shown by `kubectl get pv`, **the value only**, to /opt/course/13/class.txt. Leave scratch-claim as it is."
+    }
+  ],
+  "names": [
+    {
+      "label": "Context",
+      "value": "k8s-obs",
+      "kind": "value"
+    },
+    {
+      "label": "Namespace",
+      "value": "shasta",
+      "kind": "resource"
+    },
+    {
+      "label": "Deployment",
+      "value": "cache",
+      "kind": "resource"
+    },
+    {
+      "label": "PVC to fix",
+      "value": "cache-claim",
+      "kind": "resource"
+    },
+    {
+      "label": "PVC to leave",
+      "value": "scratch-claim",
+      "kind": "resource"
+    },
+    {
+      "label": "Default class",
+      "value": "local-path",
+      "kind": "value"
+    },
+    {
+      "label": "Size",
+      "value": "1Gi",
+      "kind": "value"
+    },
+    {
+      "label": "Access mode",
+      "value": "ReadWriteOnce",
+      "kind": "value"
+    },
+    {
+      "label": "File 1",
+      "value": "/opt/course/13/why.txt",
+      "kind": "path"
+    },
+    {
+      "label": "File 2",
+      "value": "/opt/course/13/class.txt",
+      "kind": "path"
+    }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- why.txt\"; cat -A /opt/course/13/why.txt\necho \"--- storageclasses\"; kubectl get sc -o name\necho \"--- pvcs\"; kubectl -n shasta get pvc\necho \"--- cache-claim spec\"; kubectl -n shasta get pvc cache-claim -o jsonpath='class={.spec.storageClassName} size={.spec.resources.requests.storage} modes={.spec.accessModes} phase={.status.phase} pv={.spec.volumeName}{\"\\n\"}'\necho \"--- deployment\"; kubectl -n shasta get deploy cache -o jsonpath='ready={.status.readyReplicas} available={.status.availableReplicas} claim={.spec.template.spec.volumes[0].persistentVolumeClaim.claimName} mount={.spec.template.spec.containers[0].volumeMounts[0].mountPath}{\"\\n\"}'\necho \"--- pod\"; kubectl -n shasta get pods -l app=cache -o custom-columns=NAME:.metadata.name,PHASE:.status.phase,NODE:.spec.nodeName --no-headers\necho \"--- bound pv class\"; kubectl get pv $(kubectl -n shasta get pvc cache-claim -o jsonpath='{.spec.volumeName}') -o jsonpath='{.spec.storageClassName}{\"\\n\"}'\necho \"--- class.txt\"; cat -A /opt/course/13/class.txt",
+  "passCriteria": [
+    "why.txt: exactly FailedScheduling$ then Pending$, two lines",
+    "storageclasses: only storageclass.storage.k8s.io/local-path (no fast-ssd created)",
+    "pvcs: cache-claim Bound to a pvc-* volume with class local-path; scratch-claim still Pending (expected, see method)",
+    "cache-claim spec: class=local-path size=1Gi modes=[\"ReadWriteOnce\"] phase=Bound pv=pvc-...",
+    "deployment: ready=1 available=1 claim=cache-claim mount=/usr/share/nginx/html",
+    "pod: one cache-* Pod, Running, on quantum",
+    "bound pv class: local-path",
+    "class.txt: local-path$"
+  ],
+  "method": "A Pending Pod that mounts a claim has two sides to inspect: the Pod's Events (the scheduler says 'pod has unbound immediate PersistentVolumeClaims', reason FailedScheduling) and the claim itself (kubectl describe pvc shows ProvisioningFailed: storageclass \"fast-ssd\" not found). Fixing means giving the claim a class that exists, and since a PVC's storageClassName is immutable, that is delete and recreate with the same name, size and access mode; the scheduler re-queues the Pod when the new claim appears. scratch-claim is a different case: the default local-path class uses volumeBindingMode WaitForFirstConsumer, so an unmounted claim stays Pending by design until a Pod using it is scheduled; that is not a fault and must be left alone.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-obs\nk config set-context --current --namespace=shasta\nk get pods,pvc",
+      "explain": "Context and namespace first, then both sides in one listing: the cache Pod is Pending and cache-claim is Pending with STORAGECLASS fast-ssd, while scratch-claim is Pending with local-path."
+    },
+    {
+      "cmd": "k describe pod -l app=cache | grep -A4 Events\nk describe pvc cache-claim | grep -A4 Events\nk get sc",
+      "explain": "The Pod event is Warning FailedScheduling: '0/1 nodes are available: pod has unbound immediate PersistentVolumeClaims'. The claim event is ProvisioningFailed: 'storageclass.storage.k8s.io \"fast-ssd\" not found', and k get sc confirms only local-path (default) exists. Reading both sides turns a vague Pending into a precise cause."
+    },
+    {
+      "cmd": "printf 'FailedScheduling\\nPending\\n' > /opt/course/13/why.txt\ncat -A /opt/course/13/why.txt",
+      "explain": "Write the evidence before fixing, because the fix replaces the claim and the Pod event history changes. printf with \\n gives exactly two lines with no trailing spaces."
+    },
+    {
+      "cmd": "k get pvc cache-claim -o yaml | grep -E 'storage:|accessModes|ReadWrite'\nk delete pvc cache-claim",
+      "explain": "Note the fields to keep (1Gi, ReadWriteOnce) and delete the claim. k edit pvc cannot change storageClassName: the API answers 'spec is immutable after creation except resources.requests ...'. The claim deletes at once because the Pod using it was never scheduled, so pvc-protection does not hold it."
+    },
+    {
+      "cmd": "k apply -f - <<'YAML'\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: cache-claim\nspec:\n  accessModes: [\"ReadWriteOnce\"]\n  storageClassName: local-path\n  resources:\n    requests:\n      storage: 1Gi\nYAML",
+      "explain": "A fresh eight-line manifest is faster and safer than re-applying the saved get -o yaml, which still carries resourceVersion, uid and status and fails with 'resourceVersion should not be set on objects to be created'. Omitting storageClassName altogether also works: the DefaultStorageClass admission plugin fills in local-path."
+    },
+    {
+      "cmd": "k get pods,pvc -w",
+      "explain": "The scheduler watches PVC changes and re-queues the Pending Pod; with WaitForFirstConsumer the claim binds the moment the Pod is scheduled, local-path provisions a pvc-* volume, and the Pod goes Running. Ctrl-C to stop watching. If the Pod still shows Pending after about half a minute, k rollout restart deploy cache gives it a fresh Pod; the old one is deleted by the rollout."
+    },
+    {
+      "cmd": "k get pv\nk get pv $(k get pvc cache-claim -o jsonpath='{.spec.volumeName}') -o jsonpath='{.spec.storageClassName}{\"\\n\"}' > /opt/course/13/class.txt\ncat -A /opt/course/13/class.txt",
+      "explain": "k get pv shows the STORAGECLASS column as local-path for the volume whose CLAIM is shasta/cache-claim; the jsonpath form writes that single value to the file without the risk of a typo. scratch-claim stays Pending with a WaitForFirstConsumer event: that is normal and the task says to leave it."
+    }
+  ],
+  "lessons": [
+    "Pending Pod with a volume: read the Pod Events and the PVC Events; 'unbound immediate PersistentVolumeClaims' points at the claim, 'storageclass not found' names the cause.",
+    "A PVC's storageClassName, accessModes and volumeName are immutable: fix them by delete and recreate with the same name, size and access mode.",
+    "Do not re-apply saved get -o yaml for the recreate; write a small fresh manifest or strip resourceVersion, uid, status and finalizers first.",
+    "k get sc shows which class is (default); omitting storageClassName picks it.",
+    "WaitForFirstConsumer means an unmounted claim sits in Pending until a Pod is scheduled; Pending alone is not a fault.",
+    "Record evidence (event reason, STATUS) before fixing, since the fix destroys it."
+  ],
+  "commonMistakes": [
+    "Creating a StorageClass named fast-ssd to make the claim bind, which the task forbids.",
+    "Trying k edit pvc cache-claim to change the class and hitting the immutable-spec error, then spending minutes on it.",
+    "Deleting the claim and re-applying the saved get -o yaml with resourceVersion and status still inside.",
+    "Reading only the Pod's Pending state and never describing the PVC, so the missing class is guessed rather than seen.",
+    "Treating scratch-claim's Pending as a second fault and deleting or recreating it.",
+    "Recreating the claim with a different size (such as 1G or 500Mi) or access mode, or forgetting -n so it lands in the wrong namespace.",
+    "Writing 'FailedScheduling: 0/1 nodes are available...' or 'STATUS Pending' in why.txt instead of the bare reason and status words."
+  ]
+}

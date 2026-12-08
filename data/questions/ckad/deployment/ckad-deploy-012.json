@@ -1,0 +1,119 @@
+{
+  "id": "ckad-deploy-012",
+  "exam": "CKAD",
+  "domain": "Deployment",
+  "topic": "Patch an image with kubectl patch, limit revision history, restart a rollout",
+  "set": 14,
+  "taskInSet": 2,
+  "weightPercent": 6,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-deploy",
+  "namespace": "thames",
+  "tags": [
+    "deployment",
+    "kubectl-patch",
+    "json-patch",
+    "merge-patch",
+    "revisionHistoryLimit",
+    "rollout-restart",
+    "replicaset",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "deployment-revisions-and-replicasets",
+    "kubectl-patch-strategic-merge-vs-json-patch",
+    "revision-history-limit-pruning",
+    "rollout-restart-annotation"
+  ],
+  "setup": "kubectl config use-context k8s-deploy\nkubectl create ns thames 2>/dev/null\nkubectl label ns thames ckad=practice --overwrite\nkubectl -n thames delete deploy ledger --ignore-not-found\nrm -f /opt/course/12/rs-count.txt /opt/course/12/image.txt\nkubectl -n thames create deploy ledger --image=nginx:1.26-alpine --replicas=2 --port=80\nkubectl -n thames rollout status deploy ledger --timeout=180s\nkubectl -n thames set image deploy ledger nginx=nginx:1.27-alpine\nkubectl -n thames rollout status deploy ledger --timeout=180s\nkubectl -n thames set image deploy ledger nginx=nginx:1.27.1-alpine\nkubectl -n thames rollout status deploy ledger --timeout=180s\nclear && echo \"Set 14 Task 2 ready. Start your timer.\"",
+  "situation": "Deployment ledger in Namespace thames has been updated several times and now runs `nginx:1.27.1-alpine` with **3 ReplicaSets** lying around. The team wants the history trimmed, the image rolled back one step with a patch, and the Pods recreated once more. Every change must be made with **`kubectl patch` or `kubectl rollout`**.",
+  "requirements": [
+    {
+      "title": "Limit the revision history",
+      "text": "Set `spec.revisionHistoryLimit` of Deployment ledger to `1` with a **single `kubectl patch`** command using the default (strategic merge) patch type.",
+      "warn": "**Do not** use `kubectl edit`, and **do not** dump the Deployment with `get -o yaml` and re-apply it."
+    },
+    {
+      "title": "Patch the image with a JSON patch",
+      "text": "Change the container image of Deployment ledger to `nginx:1.27-alpine` using `kubectl patch` with **`--type=json`** and a single `replace` operation on path `/spec/template/spec/containers/0/image`. Wait for the rollout to complete.",
+      "warn": "**Do not** use `kubectl set image` or `kubectl rollout undo` for this step."
+    },
+    {
+      "title": "Restart the rollout",
+      "text": "Run `kubectl rollout restart` on Deployment ledger and wait for the rollout to complete. **Both Pods** must be Running and Ready with image `nginx:1.27-alpine`."
+    },
+    {
+      "title": "Record ReplicaSets and image",
+      "text": "Write the **number of ReplicaSets** that now exist in Namespace thames, the **number only**, to /opt/course/12/rs-count.txt, and the **image currently in the Pod template** of Deployment ledger, the **image string only**, to /opt/course/12/image.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-deploy", "kind": "value" },
+    { "label": "Namespace", "value": "thames", "kind": "resource" },
+    { "label": "Deployment", "value": "ledger", "kind": "resource" },
+    { "label": "Container", "value": "nginx", "kind": "resource" },
+    { "label": "Field", "value": "spec.revisionHistoryLimit", "kind": "value" },
+    { "label": "JSON patch path", "value": "/spec/template/spec/containers/0/image", "kind": "value" },
+    { "label": "Target image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/12/rs-count.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/12/image.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- revisionHistoryLimit\"; kubectl -n thames get deploy ledger -o jsonpath='{.spec.revisionHistoryLimit}{\"\\n\"}'\necho \"--- template image\"; kubectl -n thames get deploy ledger -o jsonpath='{.spec.template.spec.containers[0].image}{\"\\n\"}'\necho \"--- replicas desired ready\"; kubectl -n thames get deploy ledger -o jsonpath='{.spec.replicas} {.status.readyReplicas}{\"\\n\"}'\necho \"--- restartedAt annotation\"; kubectl -n thames get deploy ledger -o jsonpath='{.spec.template.metadata.annotations.kubectl\\.kubernetes\\.io/restartedAt}{\"\\n\"}'\necho \"--- generation\"; kubectl -n thames get deploy ledger -o jsonpath='{.metadata.generation}{\"\\n\"}'\necho \"--- field managers\"; kubectl -n thames get deploy ledger -o jsonpath='{range .metadata.managedFields[*]}{.manager} {.operation}{\"\\n\"}{end}' | sort -u\necho \"--- replicasets\"; kubectl -n thames get rs -o custom-columns='NAME:.metadata.name,DESIRED:.spec.replicas,READY:.status.readyReplicas,IMAGE:.spec.template.spec.containers[0].image,REV:.metadata.annotations.deployment\\.kubernetes\\.io/revision'\necho \"--- rs count\"; kubectl -n thames get rs --no-headers | wc -l\necho \"--- history\"; kubectl -n thames rollout history deploy ledger\necho \"--- pod images\"; kubectl -n thames get pods -l app=ledger -o jsonpath='{range .items[*]}{.spec.containers[0].image}{\"\\n\"}{end}'\necho \"--- rs-count.txt\"; cat -A /opt/course/12/rs-count.txt\necho \"--- image.txt\"; cat -A /opt/course/12/image.txt",
+  "passCriteria": [
+    "context: k8s-deploy",
+    "revisionHistoryLimit: 1",
+    "template image: nginx:1.27-alpine",
+    "replicas desired ready: 2 2",
+    "restartedAt annotation: an RFC3339 timestamp (proves rollout restart was used)",
+    "generation: 6 if each step was done exactly once (3 from setup, plus limit patch, image patch, restart); higher means retries",
+    "field managers: kubectl-create, kubectl-set, kubectl-patch and kubectl-rollout only; kubectl-edit or kubectl-client-side-apply means a forbidden method was used",
+    "replicasets: exactly 2 rows, one with DESIRED 2 READY 2 IMAGE nginx:1.27-alpine (highest REV), one with DESIRED 0 IMAGE nginx:1.27-alpine (previous REV); no nginx:1.26-alpine and no nginx:1.27.1-alpine row",
+    "rs count: 2",
+    "history: exactly two revisions, the last two numbers (for example 4 and 5), both with <none> change-cause",
+    "pod images: two lines, each nginx:1.27-alpine",
+    "rs-count.txt: 2$",
+    "image.txt: nginx:1.27-alpine$"
+  ],
+  "method": "kubectl patch changes one field in place on the server, so there is no stale manifest to conflict. The default strategic merge patch takes a partial object as JSON ('{\"spec\":{...}}'); --type=json takes a JSON Patch, which is a list of operations with op, path and value, and the path addresses list items by index. Only Pod template changes create a new revision: a revisionHistoryLimit change does not, an image change does (and reuses an existing ReplicaSet if its template matches), and rollout restart does by stamping a restartedAt annotation into the template. After each completed rollout the controller prunes ReplicaSets with 0 replicas down to the limit, oldest revisions first, so count them only after rollout status returns.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-deploy\nk config set-context --current --namespace=thames\nk get deploy,rs",
+      "explain": "Switch context and make thames the default namespace, so every patch hits the right Deployment instead of app-deploy. The listing shows the starting point: 3 ReplicaSets (1.26, 1.27, 1.27.1), the last one active."
+    },
+    {
+      "cmd": "k patch deploy ledger -p '{\"spec\":{\"revisionHistoryLimit\":1}}'\nk get rs",
+      "explain": "The default patch type is strategic merge: -p takes a partial object, and only the field you name changes. The Deployment is complete, so the controller runs its cleanup straight away and deletes the oldest idle ReplicaSet (1.26), keeping one idle (1.27) plus the active one. This is not a template change, so no new revision is created."
+    },
+    {
+      "cmd": "k patch deploy ledger --type=json -p '[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/image\",\"value\":\"nginx:1.27-alpine\"}]'\nk rollout status deploy ledger\nk get rs",
+      "explain": "A JSON Patch is a list ([...]) of operations; replace needs op, path and value, and /containers/0 is the first container by index. The whole list is wrapped in single quotes so the inner double quotes survive the shell. The new template is identical to the idle 1.27 ReplicaSet, so the controller reuses it under a new revision number instead of creating a fourth ReplicaSet; 1.27.1 scales to 0 and stays as the one allowed old ReplicaSet."
+    },
+    {
+      "cmd": "k rollout restart deploy ledger\nk rollout status deploy ledger\nk get rs",
+      "explain": "rollout restart writes the annotation kubectl.kubernetes.io/restartedAt into the Pod template; the template hash changes, so a brand-new ReplicaSet is created with the same image and the Pods are replaced. Once complete, two idle ReplicaSets exist (1.27.1 and the old 1.27) and the limit of 1 deletes the older revision (1.27.1). If get rs still shows 3 rows, give the controller a second and run it again."
+    },
+    {
+      "cmd": "k get rs --no-headers | wc -l > /opt/course/12/rs-count.txt\nk get deploy ledger -o jsonpath='{.spec.template.spec.containers[0].image}{\"\\n\"}' > /opt/course/12/image.txt\ncat -A /opt/course/12/rs-count.txt /opt/course/12/image.txt",
+      "explain": "--no-headers makes wc -l count only ReplicaSet rows, so the file holds 2 alone. The jsonpath prints the template image and nothing else; the explicit {\"\\n\"} gives the file one clean trailing newline. cat -A shows 2$ and nginx:1.27-alpine$ with no stray text."
+    }
+  ],
+  "lessons": [
+    "k patch is the conflict-free way to change one field: nothing is dumped, nothing stale is re-applied.",
+    "Strategic merge (default) takes a partial object '{\"spec\":{...}}'; --type=json takes a list of operations '[{\"op\":\"replace\",\"path\":\"/a/b/0/c\",\"value\":...}]' with list items addressed by index.",
+    "revisionHistoryLimit prunes only ReplicaSets with 0 replicas, oldest revision first, and only after a rollout completes; the active ReplicaSet is never counted.",
+    "A template change whose hash matches an existing ReplicaSet reuses that ReplicaSet (its revision number jumps); rollout history then shows a gap.",
+    "rollout restart is a template change (restartedAt annotation): new ReplicaSet, new revision, same image.",
+    "Count ReplicaSets with k get rs --no-headers | wc -l after rollout status returns, never while Pods are still being replaced."
+  ],
+  "commonMistakes": [
+    "Forgetting the namespace, so k patch reports deployments.apps \"ledger\" not found (or patches nothing useful in app-deploy).",
+    "Using --type=json with an object instead of a list, giving 'cannot unmarshal object into Go value of type jsonpatch.Patch'.",
+    "Quoting the patch wrongly: double quotes outside and inside, or an unclosed single quote that leaves the shell waiting with >.",
+    "Writing the JSON patch path with dots (spec.template.spec.containers.0.image) instead of slashes, or forgetting the 0 index.",
+    "Reaching for k edit or get -o yaml then apply, which the task forbids and which risks a resourceVersion Conflict on the second edit.",
+    "Counting ReplicaSets before rollout status finishes, or counting with the header line included, and writing 3 instead of 2.",
+    "Writing the full k get deploy row or 'image: nginx:1.27-alpine' to image.txt instead of the bare image string."
+  ]
+}

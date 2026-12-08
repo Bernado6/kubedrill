@@ -1,0 +1,113 @@
+{
+  "id": "ckad-obs-002",
+  "exam": "CKAD",
+  "domain": "Observability and Maintenance",
+  "topic": "Fix probes that restart Pods and keep a Deployment unavailable",
+  "set": 5,
+  "taskInSet": 2,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "fix-the-broken-thing",
+  "context": "k8s-obs",
+  "namespace": "denali",
+  "tags": [
+    "probes",
+    "livenessProbe",
+    "readinessProbe",
+    "scheme",
+    "exec-probe",
+    "crashloopbackoff",
+    "describe",
+    "events",
+    "deployment",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "liveness-vs-readiness-vs-startup",
+    "probe-handlers-httpget-exec-tcpsocket",
+    "describe-events-logs-triage"
+  ],
+  "setup": "kubectl config use-context k8s-obs\nkubectl create ns denali\nkubectl label ns denali ckad=practice\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: ledger\n  namespace: denali\n  labels:\n    app: ledger\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: ledger\n  template:\n    metadata:\n      labels:\n        app: ledger\n    spec:\n      containers:\n      - name: ledger\n        image: nginx:1.27-alpine\n        ports:\n        - containerPort: 80\n        livenessProbe:\n          httpGet:\n            path: /\n            port: 80\n            scheme: HTTPS\n          initialDelaySeconds: 5\n          periodSeconds: 5\n          failureThreshold: 2\n        readinessProbe:\n          exec:\n            command: [\"cat\", \"/tmp/ready\"]\n          initialDelaySeconds: 2\n          periodSeconds: 5\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: ledger-svc\n  namespace: denali\nspec:\n  selector:\n    app: ledger\n  ports:\n  - port: 80\n    targetPort: 80\nYAML\nsleep 5\nclear && echo \"Task 2 ready. Start your timer.\"",
+  "situation": "Deployment ledger in Namespace denali was given health checks yesterday. Since then its Pods **restart over and over** and the Deployment **never becomes Available**, so Service ledger-svc has no endpoints. The container is a stock nginx that serves **plain HTTP** on path `/` on its container port; nothing in the image writes marker files.",
+  "requirements": [
+    {
+      "title": "Fix every probe fault",
+      "text": "Find and fix **every misconfiguration** in the liveness and readiness probes of Deployment ledger so that its Pods become Ready and **stop restarting**. When you finish, **both** probes must be `httpGet` probes of path `/` on the container port over plain HTTP.",
+      "warn": "Both probes must **keep** their current `initialDelaySeconds`, `periodSeconds` and `failureThreshold` values. **Do not** create files inside the containers, add a `command`, `args` or lifecycle hook, or change the image, the replica count or Service ledger-svc."
+    },
+    {
+      "title": "Deployment fully available",
+      "text": "Deployment ledger must report **2/2** Ready, the new Pods must have **0 restarts**, and Service ledger-svc must list **both** Pods as endpoints."
+    },
+    {
+      "title": "Record what was wrong",
+      "text": "Write **one line** to /opt/course/2/findings.txt in exactly the form `liveness=<wrong scheme> readiness=<wrong probe type>`, giving the scheme the liveness probe used and the handler type the readiness probe used, for example `liveness=FTP readiness=tcpSocket`."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-obs", "kind": "value" },
+    { "label": "Namespace", "value": "denali", "kind": "resource" },
+    { "label": "Deployment", "value": "ledger", "kind": "resource" },
+    { "label": "Service", "value": "ledger-svc", "kind": "resource" },
+    { "label": "Valid path", "value": "/", "kind": "value" },
+    { "label": "Container port", "value": "80", "kind": "value" },
+    { "label": "File", "value": "/opt/course/2/findings.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- liveness\"; kubectl -n denali get deploy ledger -o jsonpath='{.spec.template.spec.containers[0].livenessProbe}{\"\\n\"}'\necho \"--- readiness\"; kubectl -n denali get deploy ledger -o jsonpath='{.spec.template.spec.containers[0].readinessProbe}{\"\\n\"}'\necho \"--- schemes and handlers\"; kubectl -n denali get deploy ledger -o jsonpath='live-scheme={.spec.template.spec.containers[0].livenessProbe.httpGet.scheme} ready-scheme={.spec.template.spec.containers[0].readinessProbe.httpGet.scheme} ready-exec={.spec.template.spec.containers[0].readinessProbe.exec}{\"\\n\"}'\necho \"--- image replicas command lifecycle\"; kubectl -n denali get deploy ledger -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.replicas} cmd={.spec.template.spec.containers[0].command} args={.spec.template.spec.containers[0].args} lifecycle={.spec.template.spec.containers[0].lifecycle}{\"\\n\"}'\necho \"--- deployment status\"; kubectl -n denali get deploy ledger -o jsonpath='ready={.status.readyReplicas} available={.status.availableReplicas}{\"\\n\"}'\necho \"--- pods name ready restarts\"; kubectl -n denali get pods -l app=ledger -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.status.conditions[?(@.type==\"Ready\")].status}{\"\\t\"}{.status.containerStatuses[0].restartCount}{\"\\n\"}{end}'\necho \"--- endpoints\"; kubectl -n denali get ep ledger-svc\necho \"--- service untouched\"; kubectl -n denali get svc ledger-svc -o jsonpath='{.spec.ports[0].port} {.spec.ports[0].targetPort}{\"\\n\"}'\necho \"--- findings.txt\"; cat -A /opt/course/2/findings.txt",
+  "passCriteria": [
+    "liveness: httpGet path / port 80 scheme HTTP, initialDelaySeconds 5, periodSeconds 5, failureThreshold 2",
+    "readiness: httpGet path / port 80 scheme HTTP, initialDelaySeconds 2, periodSeconds 5, failureThreshold 3, no exec",
+    "schemes and handlers: live-scheme=HTTP ready-scheme=HTTP ready-exec= (empty)",
+    "image replicas command lifecycle: nginx:1.27-alpine 2 cmd= args= lifecycle= (all three empty)",
+    "deployment status: ready=2 available=2",
+    "pods name ready restarts: exactly two rows, each <name> True 0 (old crashing Pods gone)",
+    "endpoints: two IP:80 entries",
+    "service untouched: 80 80",
+    "findings.txt: liveness=HTTPS readiness=exec$"
+  ],
+  "method": "Restarts point at the liveness probe, Not Ready points at the readiness probe: describe a Pod and read the two Warning events. Each probe has one handler (httpGet, exec, tcpSocket or grpc) and httpGet has a scheme; a probe only passes when that handler succeeds against what the container really does. Check the handler and its details against reality: HTTPS to a plain HTTP port can never complete a TLS handshake, and an exec probe waiting for a file nobody writes can never exit 0. Fix all faults in one edit of the Deployment template, then confirm from both sides: Pods Ready with 0 restarts and Service endpoints populated.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-obs\nk config set-context --current --namespace=denali",
+      "explain": "Switch context and make denali the default namespace so k get pods shows the broken Pods instead of an empty default namespace."
+    },
+    {
+      "cmd": "k get pods\nk describe pod -l app=ledger | grep -iE 'Liveness|Readiness|Warning'",
+      "explain": "STATUS shows Running or CrashLoopBackOff with a climbing RESTARTS column and 0/1 READY. The events read 'Liveness probe failed: Get \"https://10.42.x.x:80/\": http: server gave HTTP response to HTTPS client' and 'Readiness probe failed: cat: can't open '/tmp/ready': No such file or directory'. Two different faults, one per probe."
+    },
+    {
+      "cmd": "k get deploy ledger -o yaml | grep -A8 -E 'livenessProbe|readinessProbe'",
+      "explain": "The liveness probe is httpGet / on port 80 but with scheme: HTTPS; nginx here speaks plain HTTP, so the kubelet's TLS handshake fails every time and two failures kill the container. The readiness probe is an exec of cat /tmp/ready; the image never creates that file, so the command always exits 1 and the Pod is never Ready."
+    },
+    {
+      "cmd": "k edit deploy ledger",
+      "explain": "Delete the scheme: HTTPS line (the default is HTTP; writing scheme: HTTP is equivalent). Replace the readinessProbe exec block with httpGet: path / and port 80, keeping initialDelaySeconds 2 and periodSeconds 5. One edit, both fixes; fixing only one leaves the Deployment unavailable."
+    },
+    {
+      "cmd": "k rollout status deploy ledger\nk get pods\nk get ep ledger-svc",
+      "explain": "The template change rolls out new Pods. They must be 1/1 Ready with 0 restarts and the old crashing Pods terminate. Two IP:80 endpoints prove readiness passes."
+    },
+    {
+      "cmd": "echo 'liveness=HTTPS readiness=exec' > /opt/course/2/findings.txt\ncat -A /opt/course/2/findings.txt",
+      "explain": "Exactly the prescribed shape: one line, key=value pairs separated by a single space, the wrong values as found (not the fixed ones). cat -A shows the trailing $ so you see there is no stray character."
+    }
+  ],
+  "lessons": [
+    "Restarts climbing = liveness failing; 0/1 Ready with no restarts = readiness failing. Read both events, fix both.",
+    "httpGet has a scheme; HTTPS against a plain HTTP port fails with 'server gave HTTP response to HTTPS client' and never recovers.",
+    "An exec probe passes only when the command exits 0; if nothing creates the file it checks, the Pod is never Ready and the Service has no endpoints.",
+    "One handler per probe: httpGet, exec, tcpSocket or grpc. Switching the handler means replacing the whole block, not adding a second one.",
+    "k edit deploy for template changes; the rollout replaces the Pods, old restart counts vanish with the old Pods. Prove the fix from both sides: Pods Ready and 0 restarts, plus Service endpoints populated."
+  ],
+  "commonMistakes": [
+    "Fixing the liveness scheme and stopping; the readiness exec keeps the Deployment at 0/2 available.",
+    "Creating /tmp/ready with k exec or a postStart hook so the exec probe passes: forbidden by the task and lost on the next restart.",
+    "Changing the timing values (bigger initialDelaySeconds) instead of the scheme and the handler, which violates the task.",
+    "Leaving both exec and httpGet under readinessProbe; the API server rejects a probe with two handlers.",
+    "Working in default because the namespace was never set, then wondering why k get pods shows nothing.",
+    "Applying a saved get -o yaml copy and hitting a resourceVersion Conflict, then deleting and recreating the Deployment.",
+    "Writing findings.txt with the fixed values (liveness=HTTP readiness=httpGet) instead of the wrong ones the task asks for.",
+    "Leaving vim with wq! instead of :wq, so the edit is never saved."
+  ]
+}

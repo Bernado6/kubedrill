@@ -1,0 +1,130 @@
+{
+  "id": "ckad-build-010",
+  "exam": "CKAD",
+  "domain": "Design and Build",
+  "topic": "Dynamic PVC with the default StorageClass (WaitForFirstConsumer) mounted in a Deployment with subPath",
+  "set": 8,
+  "taskInSet": 5,
+  "weightPercent": 8,
+  "capMinutes": 10,
+  "kind": "build",
+  "context": "k8s-build",
+  "namespace": "condor",
+  "tags": [
+    "persistentvolumeclaim",
+    "dynamic-provisioning",
+    "storageclass",
+    "WaitForFirstConsumer",
+    "deployment",
+    "subPath",
+    "local-path",
+    "output-file"
+  ],
+  "requires": { "storageClass": "default" },
+  "concepts": [
+    "dynamic-provisioning-and-default-storageclass",
+    "waitforfirstconsumer-pending-is-normal",
+    "volumemount-subpath"
+  ],
+  "setup": "kubectl config use-context k8s-build\nkubectl create ns condor 2>/dev/null\nkubectl label ns condor ckad=practice --overwrite\nkubectl -n condor delete deploy notes-web --ignore-not-found\nkubectl -n condor delete pvc notes-data --ignore-not-found\nrm -f /opt/course/10/pvc-status.txt /opt/course/10/sc.txt\nkubectl get storageclass\nsleep 2\nclear && echo \"Task 5 ready. Start your timer.\"",
+  "situation": "Team condor wants a small notes site whose content **survives Pod restarts**. Storage must come from the cluster's **default StorageClass**; nobody pre-provisions volumes for them. The claim should be large enough for several uses, so the site must live in a **subdirectory** of the volume rather than at its root.",
+  "requirements": [
+    {
+      "title": "Create the claim",
+      "text": "In Namespace condor create a PersistentVolumeClaim named notes-data requesting `1Gi` with access mode `ReadWriteOnce`, using the cluster's **default StorageClass**."
+    },
+    {
+      "title": "Record the claim status",
+      "text": "**Immediately after** creating the claim and **before** any Pod references it, write the **STATUS column** of `kubectl get pvc notes-data`, exactly as shown, as one line to /opt/course/10/pvc-status.txt.",
+      "warn": "Do **not** change the StorageClass or the claim to make this status look different."
+    },
+    {
+      "title": "Create the Deployment",
+      "text": "Create a Deployment named notes-web with **1 replica**, image `nginx:1.27-alpine`, that mounts PVC notes-data at /usr/share/nginx/html using `subPath: site`, so nginx serves only the `site` directory of the volume."
+    },
+    {
+      "title": "Write and serve a page",
+      "text": "From **inside** the notes-web Pod write the text `condor notes` to /usr/share/nginx/html/index.html. `curl -s localhost` inside the Pod must then return `condor notes`."
+    },
+    {
+      "title": "Record the StorageClass",
+      "text": "Write the name of the StorageClass the claim **ended up with** (the STORAGECLASS column of `kubectl get pvc`), exactly, as one line to /opt/course/10/sc.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-build", "kind": "value" },
+    { "label": "Namespace", "value": "condor", "kind": "resource" },
+    { "label": "PVC", "value": "notes-data", "kind": "resource" },
+    { "label": "Deployment", "value": "notes-web", "kind": "resource" },
+    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Mount path", "value": "/usr/share/nginx/html", "kind": "path" },
+    { "label": "subPath", "value": "site", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/10/pvc-status.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/10/sc.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- pvc-status.txt\"; cat -A /opt/course/10/pvc-status.txt\necho \"--- sc.txt\"; cat -A /opt/course/10/sc.txt\necho \"--- default storageclass + binding mode\"; kubectl get sc -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\\.kubernetes\\.io/is-default-class==\"true\")]}{.metadata.name} {.volumeBindingMode}{\"\\n\"}{end}'\necho \"--- pvc: phase sc volume request accessModes\"; kubectl -n condor get pvc notes-data -o jsonpath='{.status.phase} {.spec.storageClassName} {.spec.volumeName} {.spec.resources.requests.storage} {.spec.accessModes}{\"\\n\"}'\necho \"--- pv bound to the claim: name sc reclaim\"; kubectl get pv -o jsonpath='{range .items[?(@.spec.claimRef.name==\"notes-data\")]}{.metadata.name} {.spec.storageClassName} {.spec.persistentVolumeReclaimPolicy}{\"\\n\"}{end}'\necho \"--- deploy: ready/replicas image\"; kubectl -n condor get deploy notes-web -o jsonpath='{.status.readyReplicas}/{.spec.replicas} {.spec.template.spec.containers[0].image}{\"\\n\"}'\necho \"--- mount: name path subPath / claim\"; kubectl -n condor get deploy notes-web -o jsonpath='{range .spec.template.spec.containers[0].volumeMounts[*]}{.name} {.mountPath} subPath={.subPath}{end} / {.spec.template.spec.volumes[*].persistentVolumeClaim.claimName}{\"\\n\"}'\necho \"--- page\"; kubectl -n condor exec deploy/notes-web -- curl -s localhost\necho \"--- volume root on node (expect: site)\"; ls /var/lib/rancher/k3s/storage/*_condor_notes-data/",
+  "passCriteria": [
+    "context: k8s-build",
+    "pvc-status.txt: Pending$ (WaitForFirstConsumer keeps the claim Pending until a Pod uses it)",
+    "sc.txt: local-path$",
+    "default storageclass + binding mode: local-path WaitForFirstConsumer",
+    "pvc: Bound local-path pvc-<uid> 1Gi [\"ReadWriteOnce\"]",
+    "pv bound to the claim: one line, pvc-<uid> local-path Delete",
+    "deploy: 1/1 nginx:1.27-alpine",
+    "mount: <any name> /usr/share/nginx/html subPath=site / notes-data",
+    "page: condor notes",
+    "volume root on node: site (only the subdirectory, proving subPath; use sudo ls if permission is denied)"
+  ],
+  "method": "With a default StorageClass you only write the claim; a provisioner creates the PV and binds it. local-path uses volumeBindingMode WaitForFirstConsumer, so a fresh claim sits in Pending on purpose until a Pod that mounts it is scheduled; that Pending is expected, not a fault. Generate the Deployment with --dry-run and add the persistentVolumeClaim volume plus a volumeMount with subPath, which exposes one subdirectory of the volume at the mountPath and creates it on first use. Read the final StorageClass from the claim, because admission fills it in even when you left it out.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-build\nk config set-context --current --namespace=condor\nk get sc",
+      "explain": "Context and namespace, then look at the StorageClasses: local-path is marked (default) with VOLUMEBINDINGMODE WaitForFirstConsumer. That one word predicts the Pending you are about to record."
+    },
+    {
+      "cmd": "cat <<'EOF' > /opt/course/10/pvc.yaml\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: notes-data\n  namespace: condor\nspec:\n  accessModes:\n  - ReadWriteOnce\n  resources:\n    requests:\n      storage: 1Gi\nEOF\nk apply -f /opt/course/10/pvc.yaml\nk get pvc notes-data",
+      "explain": "No storageClassName means 'use the default': the DefaultStorageClass admission plugin writes local-path into the claim for you. (Writing storageClassName: local-path explicitly is equally valid.) STATUS shows Pending and the VOLUME column is empty: the provisioner is waiting for a consumer."
+    },
+    {
+      "cmd": "k get pvc notes-data --no-headers | awk '{print $2}' > /opt/course/10/pvc-status.txt\ncat -A /opt/course/10/pvc-status.txt",
+      "explain": "Capture the STATUS column verbatim now, before a Pod exists; after the Deployment is created it flips to Bound and the moment is gone. --no-headers plus awk column 2 copies exactly what was displayed."
+    },
+    {
+      "cmd": "k create deploy notes-web --image=nginx:1.27-alpine --port=80 $do > /opt/course/10/deploy.yaml\nvim /opt/course/10/deploy.yaml",
+      "explain": "Generate the Deployment and add two things in vim: a volumes entry pointing at the claim, and a volumeMount with mountPath and subPath on the nginx container. The complete template follows."
+    },
+    {
+      "cmd": "cat <<'EOF' > /opt/course/10/deploy.yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: notes-web\n  namespace: condor\n  labels:\n    app: notes-web\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: notes-web\n  template:\n    metadata:\n      labels:\n        app: notes-web\n    spec:\n      containers:\n      - name: nginx\n        image: nginx:1.27-alpine\n        ports:\n        - containerPort: 80\n        volumeMounts:\n        - name: notes\n          mountPath: /usr/share/nginx/html\n          subPath: site\n      volumes:\n      - name: notes\n        persistentVolumeClaim:\n          claimName: notes-data\nEOF\nk apply -f /opt/course/10/deploy.yaml\nk rollout status deploy notes-web --timeout=120s",
+      "explain": "subPath: site mounts only the site directory of the volume at the mountPath; the kubelet creates it inside the volume on first use, so the volume root stays free for other data. Scheduling the Pod is the 'first consumer': the provisioner now creates a pvc-<uid> PV on the node and binds the claim, and the Pod starts. rollout status waits for that whole chain."
+    },
+    {
+      "cmd": "k get pvc notes-data\nk get pvc notes-data -o jsonpath='{.spec.storageClassName}{\"\\n\"}' > /opt/course/10/sc.txt\ncat -A /opt/course/10/sc.txt",
+      "explain": "The claim is now Bound with STORAGECLASS local-path. Read the class from the live object rather than typing it: the admission plugin filled it in, and jsonpath prints exactly that value on one line."
+    },
+    {
+      "cmd": "k exec deploy/notes-web -- sh -c 'echo condor notes > /usr/share/nginx/html/index.html'\nk exec deploy/notes-web -- curl -s localhost",
+      "explain": "Write the page through the mount from inside the Pod (sh -c so the redirect happens in the container, not on the node), then fetch it from nginx in the same Pod. nginx:alpine includes curl. The file lives in the PV's site subdirectory, so it survives Pod replacement."
+    },
+    {
+      "cmd": "ls /var/lib/rancher/k3s/storage/*_condor_notes-data/",
+      "explain": "Optional proof on the node: local-path stores each PV under /var/lib/rancher/k3s/storage/pvc-<uid>_<namespace>_<claim>. Seeing only a site directory there confirms subPath put the web root one level down."
+    }
+  ],
+  "lessons": [
+    "Default StorageClass: omit storageClassName (or name it); admission fills it in, so read the final value from the claim.",
+    "WaitForFirstConsumer means a new claim is Pending until a Pod using it is scheduled; that is normal, do not 'fix' it.",
+    "subPath on the volumeMount exposes one subdirectory of a volume; the kubelet creates it on first use.",
+    "A Deployment mounts a PVC through spec.template.spec.volumes[].persistentVolumeClaim.claimName plus a volumeMount in the container.",
+    "Capture a transient status (Pending) the moment it is visible; the next step changes it.",
+    "Writes into a mounted PVC happen inside the Pod: k exec ... -- sh -c 'echo ... > path'."
+  ],
+  "commonMistakes": [
+    "Seeing Pending, assuming an error, and creating a static PV or changing the StorageClass; the task forbids it and the status was correct.",
+    "Recording Bound in pvc-status.txt because the file was written after the Deployment existed.",
+    "Putting subPath on the volume instead of on the volumeMount (unknown field), or using subPathExpr by mistake.",
+    "Running the echo redirect on the node, which creates /usr/share/nginx/html/index.html nowhere useful (or fails), while curl inside the Pod still returns the nginx default page.",
+    "Forgetting the volumes entry so the Pod fails with 'volumeMounts[0].name: Not found'.",
+    "Forgetting -n condor, so the PVC and the Deployment end up in app-build and cannot see each other anyway.",
+    "Writing the PV name or 'local-path (default)' into sc.txt instead of the bare class name."
+  ]
+}

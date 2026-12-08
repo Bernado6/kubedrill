@@ -1,0 +1,114 @@
+{
+  "id": "ckad-deploy-002",
+  "exam": "CKAD",
+  "domain": "Deployment",
+  "topic": "Stuck rollout on a bad tag: roll back to a specific revision",
+  "set": 4,
+  "taskInSet": 2,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "fix-the-broken-thing",
+  "context": "k8s-deploy",
+  "namespace": "amazon",
+  "tags": [
+    "deployment",
+    "rollout-undo",
+    "to-revision",
+    "rollout-history",
+    "imagepullbackoff",
+    "debugging",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "deployment-revisions-and-replicasets",
+    "rollout-undo-to-revision",
+    "image-pull-failures"
+  ],
+  "setup": "kubectl config use-context k8s-deploy\nkubectl create ns amazon\nkubectl label ns amazon ckad=practice --overwrite\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: shop\n  namespace: amazon\nspec:\n  replicas: 4\n  selector:\n    matchLabels:\n      app: shop\n  template:\n    metadata:\n      labels:\n        app: shop\n    spec:\n      containers:\n      - name: web\n        image: nginx:1.26-alpine\n        ports:\n        - containerPort: 80\nYAML\nkubectl -n amazon rollout status deploy shop --timeout=180s\nkubectl -n amazon set image deploy shop web=nginx:1.27-alpine\nkubectl -n amazon annotate deploy shop kubernetes.io/change-cause=\"upgrade to 1.27-alpine\" --overwrite\nkubectl -n amazon rollout status deploy shop --timeout=180s\nkubectl -n amazon set image deploy shop web=nginx:1.27.1-alpine\nkubectl -n amazon annotate deploy shop kubernetes.io/change-cause=\"upgrade to 1.27.1-alpine\" --overwrite\nkubectl -n amazon rollout status deploy shop --timeout=180s\nkubectl -n amazon set image deploy shop web=nginx:1.27-alpne\nkubectl -n amazon annotate deploy shop kubernetes.io/change-cause=\"hotfix build\" --overwrite\nsleep 5\nclear && echo \"Task 2 ready. Start your timer.\"",
+  "situation": "Deployment shop in Namespace amazon should run **4 Pods**, but its latest rollout is **stuck**: one Pod never becomes Ready and only three serve traffic. The release manager wants the Deployment back on the **1.27-alpine** build, which is **not** the most recent working one.",
+  "requirements": [
+    {
+      "title": "Record the bad image",
+      "text": "Before changing anything, write the image the stuck Pod is trying to pull, **exactly as** `kubectl get deploy shop -o jsonpath='{.spec.template.spec.containers[0].image}'` prints it, to /opt/course/2/bad-image.txt."
+    },
+    {
+      "title": "Roll back to 1.27-alpine",
+      "text": "Use the rollout history to roll Deployment shop back to the **revision that ran** `nginx:1.27-alpine`. After your rollback the Deployment template must use `nginx:1.27-alpine`.",
+      "warn": "**Do not** use `kubectl set image` or edit the image by hand, and **do not** delete the Deployment. The fix must be a rollback."
+    },
+    {
+      "title": "All Pods healthy",
+      "text": "Deployment shop must end with **4/4** Pods Running and Ready, all on `nginx:1.27-alpine`."
+    },
+    {
+      "title": "Write the new revision",
+      "text": "Write the **current revision number** of Deployment shop **after** your rollback (the value of its `deployment.kubernetes.io/revision` annotation), the **number only**, to /opt/course/2/revision.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-deploy", "kind": "value" },
+    { "label": "Namespace", "value": "amazon", "kind": "resource" },
+    { "label": "Deployment", "value": "shop", "kind": "resource" },
+    { "label": "Container", "value": "web", "kind": "resource" },
+    { "label": "Target image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Revision annotation", "value": "deployment.kubernetes.io/revision", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/2/bad-image.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/2/revision.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- bad-image.txt\"; cat -A /opt/course/2/bad-image.txt\necho \"--- template image\"; kubectl -n amazon get deploy shop -o jsonpath='{.spec.template.spec.containers[0].image}{\"\\n\"}'\necho \"--- replicas desired ready available\"; kubectl -n amazon get deploy shop -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.status.availableReplicas}{\"\\n\"}'\necho \"--- pods\"; kubectl -n amazon get pods -l app=shop -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.status.phase}{\"\\t\"}{.spec.containers[0].image}{\"\\n\"}{end}'\necho \"--- revision annotation\"; kubectl -n amazon get deploy shop -o jsonpath='{.metadata.annotations.deployment\\.kubernetes\\.io/revision}{\"\\n\"}'\necho \"--- history\"; kubectl -n amazon rollout history deploy shop\necho \"--- replicasets\"; kubectl -n amazon get rs -l app=shop -o jsonpath='{range .items[*]}{.metadata.annotations.deployment\\.kubernetes\\.io/revision}{\"\\t\"}{.spec.replicas}{\"\\t\"}{.spec.template.spec.containers[0].image}{\"\\n\"}{end}'\necho \"--- revision.txt\"; cat -A /opt/course/2/revision.txt",
+  "passCriteria": [
+    "context: k8s-deploy",
+    "bad-image.txt: nginx:1.27-alpne (with or without a trailing $)",
+    "template image: nginx:1.27-alpine",
+    "replicas desired ready available: 4 4 4",
+    "pods: exactly four rows, each Running with nginx:1.27-alpine",
+    "revision annotation: 5",
+    "history: revisions 1, 3, 4 and 5 listed; revision 5 carries the change-cause upgrade to 1.27-alpine (revision 2 is gone, it became 5)",
+    "replicasets: the 1.27-alpine ReplicaSet has revision 5 and 4 replicas; the 1.27-alpne ReplicaSet has 0 replicas",
+    "revision.txt: 5$"
+  ],
+  "method": "A stuck rollout keeps the old ReplicaSet mostly running while the new one fails, so first record the evidence from the template (the bad tag), then pick the target revision from kubectl rollout history --revision=N, which prints the image of each revision. A plain rollout undo only goes back one step, to the previous revision (1.27.1-alpine here); --to-revision=N chooses the right one. Rolling back creates a new revision number, so read it after the undo rather than reusing the old one.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-deploy\nk config set-context --current --namespace=amazon\nk get deploy shop; k get pods",
+      "explain": "Context and namespace first. The Deployment shows 3/4 ready and one Pod in ImagePullBackOff or ErrImagePull: the classic shape of a rollout stuck on a bad image."
+    },
+    {
+      "cmd": "k get deploy shop -o jsonpath='{.spec.template.spec.containers[0].image}{\"\\n\"}' > /opt/course/2/bad-image.txt\ncat -A /opt/course/2/bad-image.txt",
+      "explain": "Write the evidence before fixing: the rollback replaces the template image and the proof disappears. Redirecting the exact jsonpath the task names gives the exact shape (nginx:1.27-alpne, misspelt tag)."
+    },
+    {
+      "cmd": "k rollout history deploy shop\nk rollout history deploy shop --revision=2",
+      "explain": "The history lists revisions 1 to 4 with their change causes. --revision=N prints that revision's Pod template, including the image, so you can confirm revision 2 is the one with nginx:1.27-alpine instead of trusting the change-cause text."
+    },
+    {
+      "cmd": "k rollout undo deploy shop --to-revision=2\nk rollout status deploy shop",
+      "explain": "undo without --to-revision would land on revision 3 (1.27.1-alpine), the previous working one, which fails the task. --to-revision=2 copies that ReplicaSet's template back into the Deployment; the controller scales it up to 4 and the broken ReplicaSet down to 0. rollout status waits for 4/4."
+    },
+    {
+      "cmd": "k rollout history deploy shop\nk get deploy shop -o jsonpath='{.metadata.annotations.deployment\\.kubernetes\\.io/revision}{\"\\n\"}'",
+      "explain": "A rollback is itself a new rollout: revision 2 disappears from the list and reappears as revision 5 with the same template and change-cause. The Deployment's revision annotation now reads 5, which is the number the task asks for."
+    },
+    {
+      "cmd": "echo 5 > /opt/course/2/revision.txt\ncat -A /opt/course/2/revision.txt",
+      "explain": "Number only, one line. Writing 2 here is the second trap: the task asks for the current revision after the rollback, not the one you rolled back to."
+    }
+  ],
+  "lessons": [
+    "rollout undo without --to-revision goes back exactly one revision; read the history and use --to-revision=N when a specific build is required.",
+    "rollout history --revision=N shows the Pod template of that revision; use it to match a revision to an image instead of guessing from change-cause.",
+    "A rollback creates a new revision number; the old number is removed from the list and reused at the top.",
+    "Record the broken image from the template before fixing; the fix erases the evidence.",
+    "A stuck rollout is diagnosed from k get deploy (3/4) plus the one Pod in ImagePullBackOff, with the misspelt tag in its Events."
+  ],
+  "commonMistakes": [
+    "Running k rollout undo deploy shop with no --to-revision, which lands on 1.27.1-alpine.",
+    "Fixing with k set image to 1.27-alpine: right image, but it creates revision 5 from the bad one and violates the rollback requirement.",
+    "Writing 2 into revision.txt instead of the post-rollback revision 5.",
+    "Fixing first and then writing bad-image.txt from memory (nginx:1.27-alpine, the fixed value).",
+    "Forgetting the namespace and seeing No resources found, then assuming the Deployment is gone.",
+    "Inspecting only the Pod status without opening the rollout history, so the right target revision is never identified.",
+    "Typing --to-revision 2 as --to-revision=\"2 \" with a stray space, or forgetting the double dash."
+  ]
+}

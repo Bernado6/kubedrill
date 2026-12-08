@@ -1,0 +1,116 @@
+{
+  "id": "ckad-net-007",
+  "exam": "CKAD",
+  "domain": "Services and Networking",
+  "topic": "Ingress path routing to two Services",
+  "set": 6,
+  "taskInSet": 2,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-net",
+  "namespace": "uranus",
+  "tags": [
+    "ingress",
+    "traefik",
+    "path-routing",
+    "pathType",
+    "host-header",
+    "curl",
+    "output-file"
+  ],
+  "requires": { "ingressController": "traefik" },
+  "concepts": [
+    "ingress-rules-host-path-backend",
+    "ingress-pathtype-prefix-vs-exact",
+    "ingress-class-selects-the-controller"
+  ],
+  "setup": "kubectl config use-context k8s-net\nkubectl create ns uranus 2>/dev/null\nkubectl label ns uranus ckad=practice --overwrite\nkubectl -n uranus delete ingress shop --ignore-not-found\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: shop-web\n  namespace: uranus\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: shop-web\n  template:\n    metadata:\n      labels:\n        app: shop-web\n    spec:\n      containers:\n      - name: web\n        image: nginx:1.27-alpine\n        ports:\n        - containerPort: 80\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: shop-web\n  namespace: uranus\nspec:\n  selector:\n    app: shop-web\n  ports:\n  - port: 80\n    targetPort: 80\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: shop-api\n  namespace: uranus\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: shop-api\n  template:\n    metadata:\n      labels:\n        app: shop-api\n    spec:\n      containers:\n      - name: api\n        image: registry.k8s.io/e2e-test-images/agnhost:2.47\n        args: [\"netexec\", \"--http-port=8080\"]\n        ports:\n        - containerPort: 8080\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: shop-api\n  namespace: uranus\nspec:\n  selector:\n    app: shop-api\n  ports:\n  - port: 8080\n    targetPort: 8080\nYAML\nkubectl -n uranus rollout status deploy shop-web --timeout=180s\nkubectl -n uranus rollout status deploy shop-api --timeout=180s\nclear && echo \"Set 6 Task 2 ready. Start your timer.\"",
+  "situation": "Namespace uranus runs a web front end (Service shop-web on port `80`) and an API (Service shop-api on port `8080`). Both must be reachable through **one hostname**, split by URL path.",
+  "requirements": [
+    {
+      "title": "Create the Ingress",
+      "text": "Create an Ingress named shop in Namespace uranus with `ingressClassName: traefik` for host `shop.local`. Path `/` with pathType `Prefix` **must route to** Service shop-web port `80`; path `/api` with pathType `Prefix` **must route to** Service shop-api port `8080`.",
+      "warn": "**Do not change** Service shop-web or Service shop-api."
+    },
+    {
+      "title": "Save the API response",
+      "text": "**On the node**, run `curl -s -H 'Host: shop.local' http://localhost/api/hostname` and save its **full response** to the file /opt/course/7/api.txt."
+    },
+    {
+      "title": "Save the web status code",
+      "text": "Save the **HTTP status code** returned for path `/` on host `shop.local` to the file /opt/course/7/web.txt, as the **number only**, e.g. `200`."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-net", "kind": "value" },
+    { "label": "Namespace", "value": "uranus", "kind": "resource" },
+    { "label": "Ingress", "value": "shop", "kind": "resource" },
+    { "label": "Ingress class", "value": "traefik", "kind": "value" },
+    { "label": "Host", "value": "shop.local", "kind": "value" },
+    { "label": "Web path", "value": "/", "kind": "value" },
+    { "label": "API path", "value": "/api", "kind": "value" },
+    { "label": "Web Service", "value": "shop-web", "kind": "resource" },
+    { "label": "Web Service port", "value": "80", "kind": "value" },
+    { "label": "API Service", "value": "shop-api", "kind": "resource" },
+    { "label": "API Service port", "value": "8080", "kind": "value" },
+    { "label": "Web image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "API image", "value": "registry.k8s.io/e2e-test-images/agnhost:2.47", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/7/api.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/7/web.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- ingress class host\"; kubectl -n uranus get ingress shop -o jsonpath='{.spec.ingressClassName} {.spec.rules[0].host}{\"\\n\"}'\necho \"--- ingress paths\"; kubectl -n uranus get ingress shop -o jsonpath='{range .spec.rules[0].http.paths[*]}{.path} {.pathType} {.backend.service.name}:{.backend.service.port.number}{\"\\n\"}{end}'\necho \"--- services untouched\"; kubectl -n uranus get svc shop-web shop-api -o jsonpath='{range .items[*]}{.metadata.name} {.spec.ports[0].port} {.spec.ports[0].targetPort}{\"\\n\"}{end}'\necho \"--- live / status\"; curl -s -o /dev/null -w '%{http_code}\\n' -H 'Host: shop.local' http://localhost/\necho \"--- live /api/hostname body [status]\"; curl -s -w ' [%{http_code}]\\n' -H 'Host: shop.local' http://localhost/api/hostname\necho \"--- api.txt\"; cat -A /opt/course/7/api.txt; echo\necho \"--- web.txt\"; cat -A /opt/course/7/web.txt; echo",
+  "passCriteria": [
+    "ingress class host: traefik shop.local",
+    "ingress paths: two lines, / Prefix shop-web:80 and /api Prefix shop-api:8080 (order does not matter)",
+    "services untouched: shop-web 80 80 and shop-api 8080 8080",
+    "live / status: 200 (nginx answered through Traefik)",
+    "live /api/hostname: a body from agnhost, not nginx HTML, with [200]; agnhost netexec answers unknown paths from its root handler, so the body looks like NOW: 2026-... rather than a Pod name",
+    "api.txt: the same agnhost body as the live line, non-empty (a trailing $ is fine either way)",
+    "web.txt: exactly 200, optionally followed by $, nothing else"
+  ],
+  "method": "An Ingress is a routing table: ingressClassName picks which controller programs it, the host picks the virtual host, and each path maps to a Service name and the Service port (not the targetPort). Build it with k create ingress, where a trailing * on a path means Prefix, then prove it from the node with curl plus a Host header because the host rule only matches requests that carry that header.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-net\nk config set-context --current --namespace=uranus",
+      "explain": "Switch to the task's context and make uranus the default namespace, so the Ingress lands next to the Services it points at and no command hits default."
+    },
+    {
+      "cmd": "k get svc",
+      "explain": "Read the Service names and ports before writing the Ingress: shop-web listens on 80, shop-api on 8080. The Ingress backend must use these Service ports exactly."
+    },
+    {
+      "cmd": "k create ingress shop --class=traefik --rule=\"shop.local/*=shop-web:80\" --rule=\"shop.local/api*=shop-api:8080\"",
+      "explain": "One imperative command builds the whole object. --class sets ingressClassName. Each --rule is host/path=service:port; a path ending in * becomes pathType Prefix, a path without * becomes Exact, so both / and /api need the star. Add $do first to inspect the YAML if unsure."
+    },
+    {
+      "cmd": "k describe ingress shop",
+      "explain": "Confirm the class, host, both paths and that each backend shows Pod endpoints in brackets. An <error: endpoints not found> means a Service name or namespace is wrong."
+    },
+    {
+      "cmd": "curl -s -H 'Host: shop.local' http://localhost/api/hostname > /opt/course/7/api.txt\ncat /opt/course/7/api.txt",
+      "explain": "Traefik on k3s listens on the node's port 80, so localhost works from the node. The Host header is what matches the shop.local rule; without it Traefik returns 404. The /api prefix sends the request to shop-api and the body goes into the file."
+    },
+    {
+      "cmd": "curl -s -o /dev/null -w '%{http_code}' -H 'Host: shop.local' http://localhost/ > /opt/course/7/web.txt\ncat /opt/course/7/web.txt",
+      "explain": "-o /dev/null discards the HTML body and -w '%{http_code}' prints only the status, so the file holds the bare number 200 and nothing else, which is the shape the task asks for."
+    }
+  ],
+  "lessons": [
+    "k create ingress --class --rule=host/path=svc:port is the fastest way to a correct Ingress; the trailing * is what gives you Prefix.",
+    "Ingress backend port is the Service port, so read k get svc first and copy the number.",
+    "Always set ingressClassName explicitly; on the exam cluster there may be no default class and the Ingress would never be programmed.",
+    "A host rule only matches when the request carries that Host header: curl -H 'Host: ...' http://localhost/.",
+    "k describe ingress shows endpoints per backend, which is the quickest proof that names and ports line up.",
+    "Status code only means -o /dev/null -w '%{http_code}'; a redirect of the body into the file fails the output shape."
+  ],
+  "commonMistakes": [
+    "Forgetting the namespace, so the Ingress is created in default and points at Services that do not exist there.",
+    "Writing --rule=\"shop.local/=shop-web:80\" without the *, which produces pathType Exact instead of Prefix.",
+    "Using the targetPort or containerPort in the Ingress backend instead of the Service port.",
+    "Running curl without the Host header (Traefik answers 404) or running it inside a Pod against localhost, where no Ingress controller listens.",
+    "Saving the whole curl output, or a line with extra text, to web.txt instead of the bare status code.",
+    "Editing an Ingress by applying stale get -o yaml output and hitting a resourceVersion Conflict; use k edit or recreate.",
+    "Checking the Ingress YAML but never comparing it with k get svc to see the real Service names and ports."
+  ]
+}

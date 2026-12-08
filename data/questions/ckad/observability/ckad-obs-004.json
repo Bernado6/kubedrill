@@ -1,0 +1,122 @@
+{
+  "id": "ckad-obs-004",
+  "exam": "CKAD",
+  "domain": "Observability and Maintenance",
+  "topic": "Triage three broken Deployments: ImagePullBackOff, CrashLoopBackOff, Pending",
+  "set": 5,
+  "taskInSet": 4,
+  "weightPercent": 8,
+  "capMinutes": 10,
+  "kind": "fix-the-broken-thing",
+  "context": "k8s-obs",
+  "namespace": "elbrus",
+  "tags": [
+    "debugging",
+    "imagepullbackoff",
+    "crashloopbackoff",
+    "pending",
+    "nodeSelector",
+    "describe",
+    "logs",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "pod-status-triage",
+    "describe-events-logs-triage",
+    "node-selector-and-scheduling"
+  ],
+  "setup": "kubectl config use-context k8s-obs\nkubectl create ns elbrus\nkubectl label ns elbrus ckad=practice\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: cache\n  namespace: elbrus\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: cache\n  template:\n    metadata:\n      labels:\n        app: cache\n    spec:\n      containers:\n      - name: cache\n        image: nginx:1.27-alpnie\n        ports:\n        - containerPort: 80\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: indexer\n  namespace: elbrus\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: indexer\n  template:\n    metadata:\n      labels:\n        app: indexer\n    spec:\n      nodeSelector:\n        kubernetes.io/hostnme: quantum\n      containers:\n      - name: indexer\n        image: busybox:1.36\n        command: [\"sh\", \"-c\", \"while true; do echo indexing; sleep 30; done\"]\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: metrics-agent\n  namespace: elbrus\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: metrics-agent\n  template:\n    metadata:\n      labels:\n        app: metrics-agent\n    spec:\n      containers:\n      - name: agent\n        image: nginx:1.27-alpine\n        command: [\"nginx\", \"-g\", \"daemon off;\", \"-c\", \"/etc/nginx/nginx.cfg\"]\n        ports:\n        - containerPort: 80\nYAML\nsleep 5\nclear && echo \"Task 4 ready. Start your timer.\"",
+  "situation": "Three Deployments in Namespace elbrus were rolled out this morning and **none of them has a working Pod**. Each one is broken for a **different** reason.",
+  "requirements": [
+    {
+      "title": "Record each status first",
+      "text": "Before fixing anything, write /opt/course/4/causes.txt with **three lines**, one per Deployment in **alphabetical order of Deployment name**, each in exactly the form `<deployment>=<status>` where `<status>` is the **STATUS column** of `kubectl get pods` for that Deployment's Pod as you found it. For the image-pull failure write the **current waiting reason, either `ImagePullBackOff` or `ErrImagePull`; either value is accepted**. For the crashing Pod either `CrashLoopBackOff` or `Error` is accepted. For the unscheduled Pod it is `Pending`."
+    },
+    {
+      "title": "Fix Deployment cache",
+      "text": "Make Deployment cache run with the **intended** image, exactly `nginx:1.27-alpine` (nginx 1.27 on the alpine variant from the official library).",
+      "warn": "**Do not** change the replica count of any Deployment."
+    },
+    {
+      "title": "Fix Deployment indexer",
+      "text": "Make Deployment indexer schedule and run. Its Pod **must still be pinned** to node quantum through a `nodeSelector` using the standard hostname label."
+    },
+    {
+      "title": "Fix Deployment metrics-agent",
+      "text": "Make Deployment metrics-agent run nginx with its **default configuration file**. Do not change the image."
+    },
+    {
+      "title": "All Pods healthy",
+      "text": "Every Deployment in elbrus must show **1/1** Ready, and the running Pods must have **0 restarts**."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-obs", "kind": "value" },
+    { "label": "Namespace", "value": "elbrus", "kind": "resource" },
+    { "label": "Deployment 1", "value": "cache", "kind": "resource" },
+    { "label": "Deployment 2", "value": "indexer", "kind": "resource" },
+    { "label": "Deployment 3", "value": "metrics-agent", "kind": "resource" },
+    { "label": "Node", "value": "quantum", "kind": "resource" },
+    { "label": "Correct image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Hostname label", "value": "kubernetes.io/hostname", "kind": "value" },
+    { "label": "File", "value": "/opt/course/4/causes.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- causes.txt\"; cat -A /opt/course/4/causes.txt; echo \"lines: $(wc -l < /opt/course/4/causes.txt)\"\necho \"--- deployments\"; kubectl -n elbrus get deploy -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}replicas={.spec.replicas}{\"\\t\"}ready={.status.readyReplicas}{\"\\t\"}available={.status.availableReplicas}{\"\\n\"}{end}'\necho \"--- pods name phase ready restarts\"; kubectl -n elbrus get pods -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.status.phase}{\"\\t\"}{.status.conditions[?(@.type==\"Ready\")].status}{\"\\t\"}{.status.containerStatuses[0].restartCount}{\"\\n\"}{end}'\necho \"--- cache image\"; kubectl -n elbrus get deploy cache -o jsonpath='{.spec.template.spec.containers[0].image}{\"\\n\"}'\necho \"--- indexer nodeSelector\"; kubectl -n elbrus get deploy indexer -o jsonpath='{.spec.template.spec.nodeSelector}{\"\\n\"}'\necho \"--- indexer node\"; kubectl -n elbrus get pods -l app=indexer -o jsonpath='{.items[*].spec.nodeName}{\"\\n\"}'\necho \"--- metrics-agent image command\"; kubectl -n elbrus get deploy metrics-agent -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].command}{\"\\n\"}'",
+  "passCriteria": [
+    "causes.txt: cache=ImagePullBackOff$ or cache=ErrImagePull$ (either accepted), indexer=Pending$, metrics-agent=CrashLoopBackOff$ or metrics-agent=Error$ (either accepted), lines: 3",
+    "deployments: three rows, each replicas=1 ready=1 available=1",
+    "pods: exactly three rows, each Running True 0",
+    "cache image: nginx:1.27-alpine",
+    "indexer nodeSelector: {\"kubernetes.io/hostname\":\"quantum\"}",
+    "indexer node: quantum",
+    "metrics-agent image command: nginx:1.27-alpine followed by nothing, or a command that uses /etc/nginx/nginx.conf"
+  ],
+  "method": "Read the STATUS column first, it names the layer: ImagePull is the image name or registry, CrashLoop is the process inside (read logs, --previous if needed), Pending is scheduling (read describe Events, the scheduler says why). Then fix each at that layer with one k edit deploy and let the rollout replace the Pod. Record what you saw before you change it, because fixing destroys the evidence.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-obs\nk config set-context --current --namespace=elbrus\nk get pods",
+      "explain": "Context and namespace first, then one listing. The STATUS column already classifies the three problems: cache ImagePullBackOff (or ErrImagePull while the kubelet is between retries; the task accepts either), indexer Pending, metrics-agent CrashLoopBackOff (or Error between restarts, also accepted)."
+    },
+    {
+      "cmd": "printf 'cache=ImagePullBackOff\\nindexer=Pending\\nmetrics-agent=CrashLoopBackOff\\n' > /opt/course/4/causes.txt\ncat -A /opt/course/4/causes.txt",
+      "explain": "Write the evidence before touching anything; once fixed, the old statuses are gone. printf with \\n gives exactly three lines in the required order and shape."
+    },
+    {
+      "cmd": "k describe pod -l app=cache | grep -A3 Events\nk set image deploy cache cache=nginx:1.27-alpine",
+      "explain": "The event reads 'Failed to pull image nginx:1.27-alpnie ... not found': a typo in the tag. k set image changes the container named cache in the template; the rollout pulls the right image. The form is <container>=<image>."
+    },
+    {
+      "cmd": "k describe pod -l app=indexer | grep -A3 Events\nk get node quantum --show-labels | tr ',' '\\n' | grep hostname",
+      "explain": "The scheduler event says '0/1 nodes are available: 1 node(s) didn't match Pod's node affinity/selector'. The node carries kubernetes.io/hostname=quantum, but the Deployment asks for kubernetes.io/hostnme: a misspelt key never matches anything."
+    },
+    {
+      "cmd": "k edit deploy indexer",
+      "explain": "Under spec.template.spec.nodeSelector rename the key to kubernetes.io/hostname (value quantum stays). Removing the nodeSelector would also schedule the Pod but violates 'must still be pinned'."
+    },
+    {
+      "cmd": "k logs deploy/metrics-agent\nk edit deploy metrics-agent",
+      "explain": "k logs deploy/<name> picks one Pod of the Deployment; while the container waits in CrashLoopBackOff the kubelet serves the output of its last run, so no --previous is needed here. The log reads 'nginx: [emerg] open() \"/etc/nginx/nginx.cfg\" failed (2: No such file or directory)'. The command points at a file that does not exist; nginx exits 1 and the kubelet restarts it. In the editor delete the whole command: line so the image's default entrypoint runs with /etc/nginx/nginx.conf (or change .cfg to .conf)."
+    },
+    {
+      "cmd": "k get pods\nk get deploy",
+      "explain": "All three Pods Running 1/1 with 0 restarts and every Deployment 1/1 READY. Old crashing Pods disappear with the rollout, taking their restart counts with them."
+    }
+  ],
+  "lessons": [
+    "STATUS names the layer: ImagePull = image reference, CrashLoop/Error = the process (read logs), Pending = scheduling (read Events).",
+    "Pending with 'didn't match node affinity/selector': compare the nodeSelector key and value with k get node --show-labels, character by character.",
+    "A crash with a config path in the error is fixed in command/args, not in the image.",
+    "Record evidence before fixing: the exam asks for what you found, and the rollout erases it.",
+    "k set image for image fixes, k edit deploy for everything else in the template; never edit Pods owned by a ReplicaSet."
+  ],
+  "commonMistakes": [
+    "Fixing first and then guessing the statuses for causes.txt.",
+    "Deleting the nodeSelector instead of correcting the key, which breaks 'must still be pinned'.",
+    "Labelling the node with the misspelt key to make the Pod schedule: works, but changes the node instead of the Deployment.",
+    "Editing the Pod directly; the ReplicaSet recreates it with the same broken template.",
+    "Spelling the image nginx:1.27alpine or nginx:1.27-alpine3 instead of nginx:1.27-alpine.",
+    "Forgetting the namespace so k get pods shows nothing and k set image reports NotFound.",
+    "Writing causes.txt in the order you fixed them instead of alphabetical order."
+  ]
+}

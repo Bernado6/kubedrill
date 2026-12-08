@@ -1,0 +1,101 @@
+{
+  "id": "ckad-obs-005",
+  "exam": "CKAD",
+  "domain": "Observability and Maintenance",
+  "topic": "Fix a manifest using removed APIs: apps/v1beta1 Deployment and batch/v1beta1 CronJob",
+  "set": 5,
+  "taskInSet": 5,
+  "weightPercent": 5,
+  "capMinutes": 5,
+  "kind": "fix-the-broken-thing",
+  "context": "k8s-obs",
+  "namespace": "aconcagua",
+  "tags": [
+    "api-deprecation",
+    "apiVersion",
+    "api-resources",
+    "explain",
+    "deployment",
+    "cronjob",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "api-deprecation-and-removal",
+    "kubectl-api-resources-and-explain",
+    "deployment-selector-required-in-apps-v1"
+  ],
+  "setup": "kubectl config use-context k8s-obs\nkubectl create ns aconcagua\nkubectl label ns aconcagua ckad=practice\ncat > /opt/course/5/legacy.yaml <<'YAML'\napiVersion: apps/v1beta1\nkind: Deployment\nmetadata:\n  name: legacy-api\n  labels:\n    app: legacy-api\nspec:\n  replicas: 2\n  template:\n    metadata:\n      labels:\n        app: legacy-api\n    spec:\n      containers:\n      - name: api\n        image: nginx:1.27-alpine\n        ports:\n        - containerPort: 80\n---\napiVersion: batch/v1beta1\nkind: CronJob\nmetadata:\n  name: legacy-report\nspec:\n  schedule: \"*/15 * * * *\"\n  jobTemplate:\n    spec:\n      template:\n        spec:\n          restartPolicy: OnFailure\n          containers:\n          - name: report\n            image: busybox:1.36\n            command: [\"sh\", \"-c\", \"date; echo report done\"]\nYAML\nclear && echo \"Task 5 ready. Start your timer.\"",
+  "situation": "A manifest written for an old cluster sits at /opt/course/5/legacy.yaml. Applying it on this cluster **fails**: the API versions it uses were removed years ago, and one object also lacks a field that the current API makes mandatory.",
+  "requirements": [
+    {
+      "title": "Fix the manifest in place",
+      "text": "Edit /opt/course/5/legacy.yaml so that **both** objects use API versions **served by this cluster** and the file applies cleanly. Keep the names, the replica count, the schedule, the images and the labels.",
+      "warn": "**Do not** rename or delete the file, and do not split it."
+    },
+    {
+      "title": "Apply it in the Namespace",
+      "text": "Apply the fixed manifest so that Deployment legacy-api and CronJob legacy-report exist in Namespace aconcagua and the Deployment reaches **2/2** Ready."
+    },
+    {
+      "title": "Record the versions",
+      "text": "Write the two new `apiVersion` values, **the strings exactly**, Deployment first then CronJob, one per line, to /opt/course/5/apiversions.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-obs", "kind": "value" },
+    { "label": "Namespace", "value": "aconcagua", "kind": "resource" },
+    { "label": "Manifest", "value": "/opt/course/5/legacy.yaml", "kind": "path" },
+    { "label": "Deployment", "value": "legacy-api", "kind": "resource" },
+    { "label": "CronJob", "value": "legacy-report", "kind": "resource" },
+    { "label": "File", "value": "/opt/course/5/apiversions.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- apiVersions in file\"; grep -n '^apiVersion' /opt/course/5/legacy.yaml\necho \"--- file applies\"; kubectl -n aconcagua apply --dry-run=server -f /opt/course/5/legacy.yaml\necho \"--- objects from file\"; kubectl -n aconcagua get -f /opt/course/5/legacy.yaml\necho \"--- deployment\"; kubectl -n aconcagua get deploy legacy-api -o jsonpath='replicas={.spec.replicas} ready={.status.readyReplicas} selector={.spec.selector.matchLabels} image={.spec.template.spec.containers[0].image}{\"\\n\"}'\necho \"--- cronjob\"; kubectl -n aconcagua get cj legacy-report -o jsonpath='{.spec.schedule} {.spec.jobTemplate.spec.template.spec.containers[0].image}{\"\\n\"}'\necho \"--- not in default\"; kubectl -n default get deploy/legacy-api cj/legacy-report 2>&1 | head -2\necho \"--- apiversions.txt\"; cat -A /opt/course/5/apiversions.txt",
+  "passCriteria": [
+    "apiVersions in file: line 1 apiVersion: apps/v1 and a later line apiVersion: batch/v1",
+    "file applies: deployment.apps/legacy-api ... (server dry run) and cronjob.batch/legacy-report ... with no error",
+    "objects from file: both rows listed, Deployment READY 2/2",
+    "deployment: replicas=2 ready=2 selector={\"app\":\"legacy-api\"} image=nginx:1.27-alpine",
+    "cronjob: */15 * * * * busybox:1.36",
+    "not in default: two NotFound errors",
+    "apiversions.txt: apps/v1$ then batch/v1$"
+  ],
+  "method": "An apply error 'no matches for kind X in version Y' means the API version was removed; ask the cluster which version it serves now with k api-resources or k explain <kind>, never guess. After switching the version, apply again and read the next error: field names and required fields differ between beta and GA (apps/v1 requires spec.selector). Iterate apply, read error, fix, until clean.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-obs\nk config set-context --current --namespace=aconcagua\nk apply -f /opt/course/5/legacy.yaml",
+      "explain": "Context and namespace first: the manifest has no metadata.namespace, so the objects land wherever your context points. The first apply fails with 'no matches for kind \"Deployment\" in version \"apps/v1beta1\"' and the same for batch/v1beta1 CronJob."
+    },
+    {
+      "cmd": "k api-resources | grep -iE 'deployments|cronjobs'\nk explain deploy | head -3",
+      "explain": "api-resources lists the APIVERSION the cluster serves: apps/v1 for deployments, batch/v1 for cronjobs. k explain prints GROUP and VERSION too. Both commands come from the cluster, so they are always right for this cluster."
+    },
+    {
+      "cmd": "vim /opt/course/5/legacy.yaml",
+      "explain": "Change apps/v1beta1 to apps/v1 and batch/v1beta1 to batch/v1. Also add the selector that apps/v1 requires, under spec of the Deployment:\n  selector:\n    matchLabels:\n      app: legacy-api\nIt must match the template labels exactly or the apply is rejected with 'selector does not match template labels'."
+    },
+    {
+      "cmd": "k apply -f /opt/course/5/legacy.yaml\nk get deploy,cj",
+      "explain": "If you forgot the selector the error is 'Deployment.apps \"legacy-api\" is invalid: spec.selector: Required value': read it, fix, apply again. A clean apply prints created for both objects; the Deployment reaches 2/2 within seconds."
+    },
+    {
+      "cmd": "printf 'apps/v1\\nbatch/v1\\n' > /opt/course/5/apiversions.txt\ncat -A /opt/course/5/apiversions.txt",
+      "explain": "Exactly two lines, Deployment first, the bare version strings with no 'apiVersion:' prefix. cat -A shows the trailing $ on each line."
+    }
+  ],
+  "lessons": [
+    "'no matches for kind ... in version ...' = removed API. Look up the served version with k api-resources or k explain, do not guess.",
+    "Deployment, DaemonSet, StatefulSet: apps/v1 (beta removed in 1.16); CronJob: batch/v1 (v1beta1 removed in 1.25).",
+    "apps/v1 requires spec.selector; it must equal the template labels.",
+    "Fix the file, then apply, read the next error, fix again: validation stops at the first problem.",
+    "A manifest without metadata.namespace is applied into the current context namespace: set it before apply."
+  ],
+  "commonMistakes": [
+    "Applying into default because the namespace was never set, then having to delete and re-apply.",
+    "Changing only the apiVersion of the Deployment and not reading the next error about spec.selector.",
+    "Typing apps/v1beta2 or batch/v1beta2 from memory instead of checking api-resources.",
+    "Writing 'apiVersion: apps/v1' lines into apiversions.txt instead of the bare strings.",
+    "Adding a selector whose labels differ from the template (app: legacy vs app: legacy-api).",
+    "Fixing a copy of the file instead of /opt/course/5/legacy.yaml, so the graded file is still broken."
+  ]
+}

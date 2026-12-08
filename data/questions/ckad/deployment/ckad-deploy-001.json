@@ -1,0 +1,115 @@
+{
+  "id": "ckad-deploy-001",
+  "exam": "CKAD",
+  "domain": "Deployment",
+  "topic": "Rolling update with k set image, change-cause and rollout history",
+  "set": 4,
+  "taskInSet": 1,
+  "weightPercent": 4,
+  "capMinutes": 5,
+  "kind": "build",
+  "context": "k8s-deploy",
+  "namespace": "nile",
+  "tags": [
+    "deployment",
+    "rolling-update",
+    "set-image",
+    "rollout-history",
+    "change-cause",
+    "annotation",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "deployment-revisions-and-replicasets",
+    "set-image-needs-container-name",
+    "change-cause-annotation"
+  ],
+  "setup": "kubectl config use-context k8s-deploy\nkubectl create ns nile\nkubectl label ns nile ckad=practice --overwrite\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\n  namespace: nile\nspec:\n  replicas: 3\n  selector:\n    matchLabels:\n      app: api\n  template:\n    metadata:\n      labels:\n        app: api\n    spec:\n      containers:\n      - name: backend\n        image: nginx:1.26-alpine\n        ports:\n        - containerPort: 80\nYAML\nkubectl -n nile rollout status deploy api --timeout=180s\nclear && echo \"Task 1 ready. Start your timer.\"",
+  "situation": "Deployment api in Namespace nile runs **3 Pods** of `nginx:1.26-alpine`. The team wants the next nginx version rolled out and the change recorded in the rollout history.",
+  "requirements": [
+    {
+      "title": "Roll out the new image",
+      "text": "Update Deployment api so its container runs image `nginx:1.27-alpine`. Use a **rolling update**: all **3 Pods** must be Running and Ready with the new image when you finish.",
+      "warn": "**Do not** delete and recreate the Deployment; the rollout history must keep revision 1."
+    },
+    {
+      "title": "Record the change cause",
+      "text": "Annotate Deployment api with `kubernetes.io/change-cause` set to exactly `update to 1.27-alpine`, so that `kubectl rollout history` shows this text for the new revision."
+    },
+    {
+      "title": "Write the revision number",
+      "text": "Write the **current revision number** of Deployment api, the **number only** (for example `2`), to /opt/course/1/revision.txt."
+    },
+    {
+      "title": "Save the history",
+      "text": "Save the **full output** of `kubectl rollout history deployment api` to /opt/course/1/history.txt, exactly as the command prints it."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-deploy", "kind": "value" },
+    { "label": "Namespace", "value": "nile", "kind": "resource" },
+    { "label": "Deployment", "value": "api", "kind": "resource" },
+    { "label": "Container", "value": "backend", "kind": "resource" },
+    { "label": "New image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Annotation", "value": "kubernetes.io/change-cause", "kind": "value" },
+    { "label": "Change cause", "value": "update to 1.27-alpine", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/1/revision.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/1/history.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- template image\"; kubectl -n nile get deploy api -o jsonpath='{.spec.template.spec.containers[0].image}{\"\\n\"}'\necho \"--- replicas desired ready\"; kubectl -n nile get deploy api -o jsonpath='{.spec.replicas} {.status.readyReplicas}{\"\\n\"}'\necho \"--- pod images\"; kubectl -n nile get pods -l app=api -o jsonpath='{range .items[*]}{.spec.containers[0].image}{\"\\n\"}{end}'\necho \"--- revision annotation\"; kubectl -n nile get deploy api -o jsonpath='{.metadata.annotations.deployment\\.kubernetes\\.io/revision}{\"\\n\"}'\necho \"--- change-cause\"; kubectl -n nile get deploy api -o jsonpath='{.metadata.annotations.kubernetes\\.io/change-cause}{\"\\n\"}'\necho \"--- history\"; kubectl -n nile rollout history deploy api\necho \"--- revision.txt\"; cat -A /opt/course/1/revision.txt\necho \"--- history.txt\"; cat /opt/course/1/history.txt",
+  "passCriteria": [
+    "context: k8s-deploy",
+    "template image: nginx:1.27-alpine",
+    "replicas desired ready: 3 3",
+    "pod images: three lines, each nginx:1.27-alpine",
+    "revision annotation: 2",
+    "change-cause: update to 1.27-alpine",
+    "history: revision 1 with <none>, revision 2 with update to 1.27-alpine (no higher revision)",
+    "revision.txt: 2$ (a trailing newline is fine, nothing else)",
+    "history.txt: same table as the history section, including the REVISION CHANGE-CAUSE header"
+  ],
+  "method": "A Deployment change that touches the Pod template creates a new ReplicaSet and a new revision; everything else (annotations, replicas) does not. So change the image with k set image, which needs the container NAME, not the Deployment name; add the change-cause annotation after the change so the controller copies it onto the newest ReplicaSet; then read the revision from the Deployment annotation or from rollout history and write the files.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-deploy\nk config set-context --current --namespace=nile",
+      "explain": "Switch to the task context and make nile the default namespace, so every following command and file-writing jsonpath hits the right Deployment instead of app-deploy."
+    },
+    {
+      "cmd": "k get deploy api -o jsonpath='{.spec.template.spec.containers[*].name}{\"\\n\"}'",
+      "explain": "k set image takes <container>=<image>; the container here is named backend, not api. Reading the name first avoids the error 'unable to find container named api' and a wasted minute."
+    },
+    {
+      "cmd": "k set image deploy api backend=nginx:1.27-alpine\nk rollout status deploy api",
+      "explain": "set image patches only the template image, which creates revision 2 and a rolling update with the default 25% surge and unavailability. rollout status blocks until all 3 new Pods are Ready, so you know the state is final before writing files."
+    },
+    {
+      "cmd": "k annotate deploy api kubernetes.io/change-cause=\"update to 1.27-alpine\"",
+      "explain": "The Deployment controller copies this annotation onto the current (newest) ReplicaSet, which is where rollout history reads CHANGE-CAUSE from. Annotating after the image change puts the text on revision 2 only; annotating before would also stamp revision 1. Quote the value because it has spaces."
+    },
+    {
+      "cmd": "k rollout history deploy api\nk get deploy api -o jsonpath='{.metadata.annotations.deployment\\.kubernetes\\.io/revision}{\"\\n\"}'",
+      "explain": "Confirm the history shows 1 <none> and 2 update to 1.27-alpine, and that the Deployment's revision annotation says 2. The dots in the annotation key must be escaped with a backslash inside jsonpath, otherwise they are read as path separators."
+    },
+    {
+      "cmd": "echo 2 > /opt/course/1/revision.txt\nk rollout history deploy api > /opt/course/1/history.txt\ncat -A /opt/course/1/revision.txt; cat /opt/course/1/history.txt",
+      "explain": "The task wants the number only, so echo the verified value; and the full history output redirected verbatim. cat -A proves there is no stray text and only one newline in revision.txt."
+    }
+  ],
+  "lessons": [
+    "k set image deploy <deploy> <container>=<image>: the left side is the container name; read it with jsonpath on containers[*].name when unsure.",
+    "Only Pod template changes create revisions; annotate and scale do not, so the order set image then annotate keeps the history clean.",
+    "kubernetes.io/change-cause on the Deployment is copied to the newest ReplicaSet and shown by rollout history.",
+    "Escape dots in annotation keys inside jsonpath: {.metadata.annotations.deployment\\.kubernetes\\.io/revision}.",
+    "Always run rollout status before writing files, so the files describe the final state."
+  ],
+  "commonMistakes": [
+    "k set image deploy api api=nginx:1.27-alpine, guessing the container name from the Deployment name.",
+    "Forgetting the namespace, so set image reports deployments.apps \"api\" not found.",
+    "Deleting and recreating the Deployment with the new image, which drops revision 1 from the history.",
+    "Writing '2' with extra text (deployment.apps/api) or the whole history table into revision.txt.",
+    "Leaving the change-cause unquoted so the shell splits it into several arguments.",
+    "Editing get -o yaml output and re-applying, risking a resourceVersion conflict, when set image is one line.",
+    "Missing the colon in vim's :wq and ending up with a stray 'wq' in the YAML."
+  ]
+}

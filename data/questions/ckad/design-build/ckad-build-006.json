@@ -1,0 +1,118 @@
+{
+  "id": "ckad-build-006",
+  "exam": "CKAD",
+  "domain": "Design and Build",
+  "topic": "Write a Dockerfile: base image, COPY, non-root USER, EXPOSE, exec-form CMD",
+  "set": 8,
+  "taskInSet": 1,
+  "weightPercent": 5,
+  "capMinutes": 5,
+  "kind": "output-file",
+  "context": "k8s-build",
+  "namespace": "plover",
+  "tags": [
+    "dockerfile",
+    "container-image",
+    "podman",
+    "non-root",
+    "USER",
+    "EXPOSE",
+    "CMD",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "dockerfile-instructions",
+    "non-root-container-user",
+    "cmd-exec-form-vs-shell-form"
+  ],
+  "setup": "kubectl config use-context k8s-build\nkubectl create ns plover 2>/dev/null\nkubectl label ns plover ckad=practice --overwrite\nrm -f /opt/course/6/Dockerfile /opt/course/6/build.txt\ncat <<'PY' > /opt/course/6/server.py\nfrom http.server import HTTPServer, BaseHTTPRequestHandler\nimport os\n\nclass Handler(BaseHTTPRequestHandler):\n    def do_GET(self):\n        self.send_response(200)\n        self.end_headers()\n        self.wfile.write(b\"plover api\\n\")\n\nport = int(os.environ.get(\"PORT\", \"8080\"))\nHTTPServer((\"0.0.0.0\", port), Handler).serve_forever()\nPY\nclear && echo \"Task 1 ready. Start your timer.\"",
+  "situation": "Team plover has a tiny Python API in /opt/course/6/server.py and no Dockerfile yet. Security policy says containers must **not run as root**. You have to write the Dockerfile; the build itself happens on a separate build host.",
+  "requirements": [
+    {
+      "title": "Write the Dockerfile",
+      "text": "Create /opt/course/6/Dockerfile based on image `python:3.12-alpine`. It must copy /opt/course/6/server.py into the image as /app/server.py and set the working directory to /app.",
+      "warn": "Do **not** modify server.py."
+    },
+    {
+      "title": "Run as non-root",
+      "text": "The image must **create** a user named appuser with UID `10001` and the container process must run as that user (a `USER` instruction)."
+    },
+    {
+      "title": "Port and command",
+      "text": "Document port `8080` with `EXPOSE`, and set the default command with `CMD` in **exec form** (JSON array) so that the container runs `python server.py`."
+    },
+    {
+      "title": "Record the build commands",
+      "text": "Write to /opt/course/6/build.txt, one per line, the **two commands** that (1) build the image from /opt/course/6 tagged `plover/api:1.0` and (2) export that image to the archive /opt/course/6/api.tar, using `podman` (or `docker`)."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-build", "kind": "value" },
+    { "label": "Namespace", "value": "plover", "kind": "resource" },
+    { "label": "Base image", "value": "python:3.12-alpine", "kind": "value" },
+    { "label": "User", "value": "appuser", "kind": "value" },
+    { "label": "UID", "value": "10001", "kind": "value" },
+    { "label": "Image tag", "value": "plover/api:1.0", "kind": "value" },
+    { "label": "Dockerfile", "value": "/opt/course/6/Dockerfile", "kind": "path" },
+    { "label": "Source file", "value": "/opt/course/6/server.py", "kind": "path" },
+    { "label": "Archive", "value": "/opt/course/6/api.tar", "kind": "path" },
+    { "label": "Commands file", "value": "/opt/course/6/build.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- Dockerfile\"; cat -A /opt/course/6/Dockerfile\necho \"--- FROM\"; grep -E '^FROM[[:space:]]+python:3\\.12-alpine' /opt/course/6/Dockerfile\necho \"--- WORKDIR\"; grep -E '^WORKDIR[[:space:]]+/app/?$' /opt/course/6/Dockerfile\necho \"--- COPY server.py\"; grep -E '^(COPY|ADD)[[:space:]].*server\\.py[[:space:]]+(/app/?|/app/server\\.py|\\.|\\./|server\\.py)$' /opt/course/6/Dockerfile\necho \"--- user created with uid 10001\"; grep -E '^RUN[[:space:]].*(adduser|useradd).*10001.*appuser|^RUN[[:space:]].*(adduser|useradd).*appuser.*10001' /opt/course/6/Dockerfile\necho \"--- USER\"; grep -E '^USER[[:space:]]+(appuser|10001)[[:space:]]*$' /opt/course/6/Dockerfile\necho \"--- EXPOSE\"; grep -E '^EXPOSE[[:space:]]+8080' /opt/course/6/Dockerfile\necho \"--- CMD exec form\"; grep -E '^CMD[[:space:]]+\\[[[:space:]]*\"python3?\"[[:space:]]*,[[:space:]]*\"(/app/)?server\\.py\"[[:space:]]*\\]' /opt/course/6/Dockerfile\necho \"--- build.txt\"; cat -A /opt/course/6/build.txt\necho \"--- build cmd\"; grep -E '^(podman|docker) build .*-t plover/api:1\\.0' /opt/course/6/build.txt\necho \"--- save cmd\"; grep -E '^(podman|docker) save .*api\\.tar' /opt/course/6/build.txt\necho \"--- server.py untouched (11 lines)\"; wc -l < /opt/course/6/server.py",
+  "passCriteria": [
+    "context: k8s-build",
+    "Dockerfile: printed in full, every line ending in $ (no CRLF ^M)",
+    "FROM: FROM python:3.12-alpine",
+    "WORKDIR: WORKDIR /app",
+    "COPY server.py: a COPY line that lands server.py in /app (either COPY server.py /app/server.py or COPY server.py . after WORKDIR)",
+    "user created with uid 10001: a RUN adduser -D -u 10001 appuser (or useradd -u 10001 appuser) line",
+    "USER: USER appuser (or USER 10001)",
+    "EXPOSE: EXPOSE 8080",
+    "CMD exec form: CMD [\"python\", \"server.py\"]",
+    "build.txt: two lines, each ending in $",
+    "build cmd: podman build -t plover/api:1.0 /opt/course/6 (or docker build ... with the tag)",
+    "save cmd: podman save -o /opt/course/6/api.tar plover/api:1.0 (or docker save -o ...)",
+    "server.py untouched: 11"
+  ],
+  "method": "A Dockerfile is read top to bottom and every instruction is a layer, so order follows the lifecycle: FROM the base, prepare the filesystem (WORKDIR, COPY), create the user while you are still root (RUN adduser), then drop privileges (USER), then describe the runtime (EXPOSE, CMD). Alpine images have no useradd; the BusyBox tool is adduser -D -u <uid> <name>. Exec-form CMD is a JSON array with double quotes so the process gets PID 1 and receives signals. There is no builder on this node: the exam command set is podman build / podman image ls / podman save, which you write for the record.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-build\nk config set-context --current --namespace=plover\ncat /opt/course/6/server.py",
+      "explain": "Context and namespace out of habit even though this task touches no cluster object. Read the source once: it listens on 8080 and needs nothing but the standard library, so no pip install step is required."
+    },
+    {
+      "cmd": "vim /opt/course/6/Dockerfile",
+      "explain": "Write the file by hand; there is no generator. Keep instructions upper-case at the start of the line, one per line, so greps and the builder both read them. The complete content is in the next step."
+    },
+    {
+      "cmd": "cat <<'EOF' > /opt/course/6/Dockerfile\nFROM python:3.12-alpine\nWORKDIR /app\nCOPY server.py /app/server.py\nRUN adduser -D -u 10001 appuser\nUSER appuser\nEXPOSE 8080\nCMD [\"python\", \"server.py\"]\nEOF\ncat -A /opt/course/6/Dockerfile",
+      "explain": "FROM pins the required base. WORKDIR /app creates and enters the directory, so a relative CMD finds server.py. COPY takes the path relative to the build context (/opt/course/6), which is why the file is next to the Dockerfile. adduser -D (no password) -u 10001 is the Alpine/BusyBox syntax; useradd does not exist there. USER switches every later RUN and the runtime process to appuser, so it must come after the RUN that creates the user. EXPOSE only documents the port. CMD in exec form (JSON array, double quotes) runs python directly as PID 1 so SIGTERM reaches it; shell form would wrap it in /bin/sh -c."
+    },
+    {
+      "cmd": "printf 'podman build -t plover/api:1.0 /opt/course/6\\npodman save -o /opt/course/6/api.tar plover/api:1.0\\n' > /opt/course/6/build.txt\ncat -A /opt/course/6/build.txt",
+      "explain": "podman build -t <name:tag> <context dir> builds and tags; podman save -o <file> <image> writes the image to a tar archive that another host can podman load. These are the commands the real exam host would run; this node has no podman, so they are recorded for grading. Between them you would check with podman image ls plover/api."
+    },
+    {
+      "cmd": "podman build -t plover/api:1.0 /opt/course/6\npodman image ls plover/api\npodman save -o /opt/course/6/api.tar plover/api:1.0\npodman run --rm -p 8080:8080 plover/api:1.0",
+      "explain": "Reference only, for a machine with podman (your laptop): build, confirm the image and tag exist, export it, and smoke-test by running it with the port published. In the container, id -u would print 10001."
+    }
+  ],
+  "lessons": [
+    "Dockerfile order: FROM, WORKDIR, COPY, RUN adduser, USER, EXPOSE, CMD; create the user before switching to it.",
+    "Alpine uses adduser -D -u <uid> <name>; Debian-based images use useradd.",
+    "CMD [\"python\", \"server.py\"] is exec form (PID 1, gets signals); CMD python server.py is shell form.",
+    "COPY paths are relative to the build context directory, not to where you run the command.",
+    "EXPOSE documents a port; it publishes nothing. -p on run or a Service does that.",
+    "Exam image commands: podman build -t name:tag dir, podman image ls, podman save -o file.tar name:tag."
+  ],
+  "commonMistakes": [
+    "Using useradd on an Alpine base, which fails at build time because the binary does not exist.",
+    "Putting USER before the RUN adduser line, so the user does not exist yet when it is referenced.",
+    "Writing CMD in shell form (CMD python server.py) when exec form was required, or using single quotes inside the array (invalid JSON).",
+    "Writing docker build . without the -t tag, or saving with podman save plover/api:1.0 > api.tar when the task names the -o path.",
+    "Leaving vim with wq! (no colon) and losing the file, or saving the Dockerfile to the wrong directory.",
+    "Editing server.py to change the port instead of exposing the port it already uses.",
+    "Spending minutes trying to run podman on the node instead of writing the commands and moving on."
+  ]
+}

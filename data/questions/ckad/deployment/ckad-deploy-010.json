@@ -1,0 +1,122 @@
+{
+  "id": "ckad-deploy-010",
+  "exam": "CKAD",
+  "domain": "Deployment",
+  "topic": "Fix a Kustomize overlay: immutable selector and a generated ConfigMap name",
+  "set": 9,
+  "taskInSet": 5,
+  "weightPercent": 6,
+  "capMinutes": 8,
+  "kind": "fix-the-broken-thing",
+  "context": "k8s-deploy",
+  "namespace": "tagus",
+  "tags": [
+    "kustomize",
+    "overlay",
+    "debugging",
+    "labels",
+    "includeSelectors",
+    "configMapGenerator",
+    "selector",
+    "apply-k",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "kustomize-base-and-overlay",
+    "kustomize-labels-include-selectors",
+    "deployment-selector-immutable",
+    "kustomize-configmap-generator-hash"
+  ],
+  "setup": "kubectl config use-context k8s-deploy\nkubectl create ns tagus\nkubectl label ns tagus ckad=practice --overwrite\nmkdir -p /opt/course/10/base /opt/course/10/overlay\ncat > /opt/course/10/base/deployment.yaml <<'EOF'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\n  labels:\n    app: api\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: api\n  template:\n    metadata:\n      labels:\n        app: api\n    spec:\n      containers:\n      - name: api\n        image: nginx:1.27-alpine\n        ports:\n        - containerPort: 80\n        envFrom:\n        - configMapRef:\n            name: api-config\nEOF\ncat > /opt/course/10/base/service.yaml <<'EOF'\napiVersion: v1\nkind: Service\nmetadata:\n  name: api\n  labels:\n    app: api\nspec:\n  selector:\n    app: api\n  ports:\n  - port: 80\n    targetPort: 80\nEOF\ncat > /opt/course/10/base/kustomization.yaml <<'EOF'\napiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- deployment.yaml\n- service.yaml\nEOF\ncat > /opt/course/10/overlay/kustomization.yaml <<'EOF'\napiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nnamespace: tagus\nresources:\n- ../base\nlabels:\n- pairs:\n    team: payments\n  includeSelectors: true\nconfigMapGenerator:\n- name: api-config\n  literals:\n  - MODE=prod\nEOF\nkubectl -n tagus create configmap api-config --from-literal=MODE=dev\nkubectl apply -k /opt/course/10/base -n tagus\nkubectl -n tagus rollout status deploy api --timeout=120s\nkubectl -n tagus get deploy api -o jsonpath='{.metadata.uid}' > /opt/course/10/.deploy-uid\nclear && echo \"Task 5 ready. Start your timer.\"",
+  "situation": "The Kustomize **base** at /opt/course/10/base is already running in Namespace tagus: Deployment api (one Pod) and Service api, with a hand-made dev ConfigMap api-config. A colleague wrote the **production overlay** at /opt/course/10/overlay, but `kubectl apply -k /opt/course/10/overlay` **fails** on the Deployment.",
+  "requirements": [
+    {
+      "title": "Make the overlay apply",
+      "text": "Fix the overlay so that `kubectl apply -k /opt/course/10/overlay` succeeds **without deleting** Deployment api. Afterwards the Deployment selector must still be **exactly** `app=api`, and Deployment api, Service api and the generated ConfigMap must all carry the label `team=payments`.",
+      "warn": "**Do not** edit anything under /opt/course/10/base. **Do not** delete or recreate the Deployment or the Service."
+    },
+    {
+      "title": "Production config from the generator",
+      "text": "The running Pod of Deployment api must get the environment variable `MODE=prod` from the ConfigMap produced by the overlay's `configMapGenerator`. Write that ConfigMap's **full name** (including its hash suffix) to /opt/course/10/configmap.txt on one line.",
+      "warn": "**Do not** disable the name suffix hash: the generated ConfigMap's name must end in its hash."
+    },
+    {
+      "title": "Record the selector",
+      "text": "Write the output of `kubectl get deploy api -n tagus -o jsonpath='{.spec.selector.matchLabels}'` **exactly as printed** to /opt/course/10/selector.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-deploy", "kind": "value" },
+    { "label": "Namespace", "value": "tagus", "kind": "resource" },
+    { "label": "Base", "value": "/opt/course/10/base", "kind": "path" },
+    { "label": "Overlay", "value": "/opt/course/10/overlay", "kind": "path" },
+    { "label": "Deployment", "value": "api", "kind": "resource" },
+    { "label": "Service", "value": "api", "kind": "resource" },
+    { "label": "Generator name", "value": "api-config", "kind": "resource" },
+    { "label": "Label", "value": "team=payments", "kind": "value" },
+    { "label": "Env var", "value": "MODE=prod", "kind": "value" },
+    { "label": "ConfigMap name file", "value": "/opt/course/10/configmap.txt", "kind": "path" },
+    { "label": "Selector file", "value": "/opt/course/10/selector.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- base untouched\"; grep -rn 'team\\|includeSelectors\\|Generator' /opt/course/10/base || echo BASE_CLEAN\necho \"--- overlay applies\"; kubectl apply -k /opt/course/10/overlay --dry-run=server >/dev/null 2>&1 && echo APPLY_OK || echo APPLY_FAILS\necho \"--- same deployment object\"; [ \"$(kubectl -n tagus get deploy api -o jsonpath='{.metadata.uid}')\" = \"$(cat /opt/course/10/.deploy-uid)\" ] && echo SAME_DEPLOYMENT || echo RECREATED\necho \"--- deployment selector ready\"; kubectl -n tagus get deploy api -o jsonpath='{.spec.selector.matchLabels} {.status.readyReplicas}{\"\\n\"}'\necho \"--- team=payments objects\"; kubectl -n tagus get deploy,svc,cm -l team=payments -o name\necho \"--- service selector endpoints\"; kubectl -n tagus get svc api -o jsonpath='{.spec.selector}{\"\\n\"}'; kubectl -n tagus get endpointslices -l kubernetes.io/service-name=api -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{\"\\n\"}{end}' | wc -l\necho \"--- configmaps\"; kubectl -n tagus get cm -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.data}{\"\\n\"}{end}'\necho \"--- envFrom name\"; kubectl -n tagus get deploy api -o jsonpath='{.spec.template.spec.containers[0].envFrom[0].configMapRef.name}{\"\\n\"}'\necho \"--- MODE in pod\"; kubectl -n tagus exec deploy/api -- printenv MODE\necho \"--- configmap.txt\"; cat -A /opt/course/10/configmap.txt\necho \"--- configmap.txt matches envFrom\"; [ \"$(kubectl -n tagus get deploy api -o jsonpath='{.spec.template.spec.containers[0].envFrom[0].configMapRef.name}')\" = \"$(cat /opt/course/10/configmap.txt)\" ] && echo FILE_OK || echo FILE_MISMATCH\necho \"--- selector.txt\"; cat -A /opt/course/10/selector.txt",
+  "passCriteria": [
+    "context: k8s-deploy",
+    "base untouched: BASE_CLEAN (no team, includeSelectors or Generator text anywhere under base)",
+    "overlay applies: APPLY_OK",
+    "same deployment object: SAME_DEPLOYMENT (uid unchanged since setup, so it was never deleted)",
+    "deployment selector ready: {\"app\":\"api\"} 1",
+    "team=payments objects: deployment.apps/api, service/api and configmap/api-config-<hash> (three lines)",
+    "service selector endpoints: {\"app\":\"api\"} then 1 (the Service still reaches the Pod)",
+    "configmaps: kube-root-ca.crt, api-config {\"MODE\":\"dev\"} (the old dev one may remain) and api-config-<hash> {\"MODE\":\"prod\"}",
+    "envFrom name: api-config-<hash>, the same name as the generated ConfigMap",
+    "MODE in pod: prod",
+    "configmap.txt: api-config-<hash> on one line (trailing $ optional)",
+    "configmap.txt matches envFrom: FILE_OK",
+    "selector.txt: {\"app\":\"api\"} (trailing $ optional)"
+  ],
+  "method": "Read the apply error before touching anything: 'spec.selector ... field is immutable' on a Deployment means the overlay is changing the selector of an object that already exists. In Kustomize the only things that touch a selector are the labels transformer with includeSelectors: true and the legacy commonLabels, so the fix is in the overlay (includeSelectors: false keeps team=payments on metadata only), never deleting the Deployment and never editing the base. The second thing that looks wrong is not a fault: configMapGenerator appends a content hash to the name and rewrites every reference inside the same kustomization (envFrom, volumes), so the Deployment is pointed at api-config-<hash> automatically; read that name from the cluster, do not type it. Remember that kubectl apply -k keeps going after one object fails, so the ConfigMap and the Service were already updated by the first failed run, and the second apply repairs the Service selector through the three-way merge.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-deploy\nk config set-context --current --namespace=tagus\nk apply -k /opt/course/10/overlay",
+      "explain": "Namespace first. The apply creates configmap/api-config-<hash>, configures service/api, then fails on the Deployment: 'The Deployment \"api\" is invalid: spec.selector: Invalid value: ... map[\"app\":\"api\", \"team\":\"payments\"] ... field is immutable'. The overlay is adding team: payments to the selector of a Deployment that already exists with selector app=api."
+    },
+    {
+      "cmd": "cat /opt/course/10/overlay/kustomization.yaml\nvim /opt/course/10/overlay/kustomization.yaml",
+      "explain": "The labels entry has includeSelectors: true, which puts the pairs into spec.selector and the Pod template as well as metadata. Change it to includeSelectors: false so team: payments lands on metadata.labels only; the selector rendered by the overlay is then app=api again, identical to the live one. (If the Pods also needed the label, includeTemplates: true adds it to the template without touching the selector.)"
+    },
+    {
+      "cmd": "k kustomize /opt/course/10/overlay | grep -A2 'selector:'\nk apply -k /opt/course/10/overlay\nk rollout status deploy api",
+      "explain": "Render first to confirm both selectors show app: api only. The second apply succeeds: the Deployment gets the team label and its envFrom now points at api-config-<hash>, which triggers a rollout; the Service selector loses the stray team: payments that the first failed run added, because the three-way merge removes keys that disappeared from the applied manifest. rollout status waits for the new Pod."
+    },
+    {
+      "cmd": "k get cm\nk get cm -o name | grep api-config- | cut -d/ -f2 > /opt/course/10/configmap.txt\ncat -A /opt/course/10/configmap.txt",
+      "explain": "The generated ConfigMap is api-config-<10-char hash>; the dev api-config from before is still there and is not the one asked for. Grep for the dashed name, strip the configmap/ prefix with cut, and redirect so the hash is never typed by hand."
+    },
+    {
+      "cmd": "k get deploy api -o jsonpath='{.spec.selector.matchLabels}' > /opt/course/10/selector.txt\ncat -A /opt/course/10/selector.txt",
+      "explain": "Redirect the exact jsonpath the task names so the file has the exact shape {\"app\":\"api\"}. cat -A shows there is nothing extra."
+    },
+    {
+      "cmd": "k exec deploy/api -- printenv MODE\nk get deploy,svc,cm -l team=payments\nk get endpointslices -l kubernetes.io/service-name=api",
+      "explain": "Prove the result from the cluster side: the Pod reads MODE=prod from the generated ConfigMap, all three objects carry team=payments, and the Service still has one endpoint, so the selector repair worked."
+    }
+  ],
+  "lessons": [
+    "labels with includeSelectors: true (and the legacy commonLabels) rewrites Deployment selectors; selectors are immutable, so that only works on a Deployment that does not exist yet. On a live one use includeSelectors: false (plus includeTemplates: true if the Pods need the label).",
+    "'field is immutable' on spec.selector is an overlay bug, not a reason to delete the Deployment or edit the base.",
+    "configMapGenerator appends a content hash and rewrites references inside the same kustomization (envFrom, volumes); the new name is normal and only visible, not broken.",
+    "Read generated names from the cluster (k get cm -o name) and redirect them into files; never type a hash.",
+    "kubectl apply -k continues past a failed object, so a half-applied overlay can leave the Service selector wrong until the corrected overlay is applied again."
+  ],
+  "commonMistakes": [
+    "Deleting Deployment api (or using kubectl apply --force / kubectl replace --force) to get past 'field is immutable', which recreates it with team in the selector and a new uid.",
+    "Removing the whole labels block so the apply passes, leaving no team=payments label anywhere.",
+    "Adding team: payments to the selector in the base deployment.yaml, breaking the do-not-edit-base rule and still failing the immutable check.",
+    "Adding options: disableNameSuffixHash: true to make the ConfigMap name 'clean', which overwrites the dev api-config and violates the hash requirement.",
+    "Writing api-config (the hand-made dev ConfigMap) into configmap.txt instead of api-config-<hash>.",
+    "Typing the hash from the screen and getting one character wrong; the check compares the file with the live envFrom name.",
+    "Fixing the Deployment by k edit instead of the overlay, so kubectl apply -k still fails and the Service keeps the stray team: payments in its selector.",
+    "Forgetting -n tagus or set-context, so k get cm lists the wrong namespace."
+  ]
+}

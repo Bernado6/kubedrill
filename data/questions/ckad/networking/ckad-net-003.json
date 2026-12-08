@@ -1,0 +1,124 @@
+{
+  "id": "ckad-net-003",
+  "exam": "CKAD",
+  "domain": "Services and Networking",
+  "topic": "NetworkPolicy default deny plus one allowed client",
+  "set": 1,
+  "taskInSet": 3,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-net",
+  "namespace": "earth",
+  "tags": [
+    "networkpolicy",
+    "default-deny",
+    "ingress",
+    "podSelector",
+    "wget",
+    "exec",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "networkpolicy-default-deny",
+    "networkpolicy-ports-are-pod-ports",
+    "policy-types-ingress-egress",
+    "cluster-dns-resolves-only-inside-pods"
+  ],
+  "setup": "kubectl config use-context k8s-net\nkubectl create ns earth 2>/dev/null\nkubectl label ns earth ckad=practice --overwrite\nkubectl -n earth delete netpol catalog-default-deny catalog-allow-shop --ignore-not-found\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: catalog\n  namespace: earth\n  labels:\n    app: catalog\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: catalog\n  template:\n    metadata:\n      labels:\n        app: catalog\n    spec:\n      containers:\n      - name: catalog\n        image: registry.k8s.io/e2e-test-images/agnhost:2.47\n        args: [\"netexec\", \"--http-port=8080\"]\n        ports:\n        - containerPort: 8080\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: catalog\n  namespace: earth\nspec:\n  selector:\n    app: catalog\n  ports:\n  - port: 80\n    targetPort: 8080\n---\napiVersion: v1\nkind: Pod\nmetadata:\n  name: shop\n  namespace: earth\n  labels:\n    role: shop\nspec:\n  containers:\n  - name: shop\n    image: busybox:1.36\n    command: [\"sleep\", \"86400\"]\n---\napiVersion: v1\nkind: Pod\nmetadata:\n  name: crawler\n  namespace: earth\n  labels:\n    role: crawler\nspec:\n  containers:\n  - name: crawler\n    image: busybox:1.36\n    command: [\"sleep\", \"86400\"]\nYAML\nkubectl -n earth rollout status deploy catalog --timeout=180s\nkubectl -n earth wait pod shop crawler --for=condition=Ready --timeout=120s\nclear && echo \"Task 3 ready. Start your timer.\"",
+  "situation": "Deployment catalog runs 2 Pods in Namespace earth behind Service catalog (port `80`). Today **any Pod** in the Namespace can reach it. Only the shop front end is allowed to talk to the catalog; the crawler must be cut off.",
+  "requirements": [
+    {
+      "title": "Deny all ingress to catalog",
+      "text": "Create a NetworkPolicy named catalog-default-deny in Namespace earth that selects **only the Pods of Deployment catalog** and **denies all incoming traffic** to them. It must not contain any allow rule.",
+      "warn": "**Do not change** Deployment catalog, Service catalog, or the labels of Pods shop and crawler."
+    },
+    {
+      "title": "Allow only shop",
+      "text": "Create a second NetworkPolicy named catalog-allow-shop in Namespace earth that allows ingress to the catalog Pods **only from Pods labelled** `role=shop` in the same Namespace, and **only on the TCP port the catalog container listens on**."
+    },
+    {
+      "title": "Prove it from inside the cluster",
+      "text": "From Pod shop run `wget -qO- -T 3 http://catalog/hostname`; it **must succeed**. From Pod crawler run the same command; it **must fail** (time out)."
+    },
+    {
+      "title": "Record the result",
+      "text": "Write exactly two lines to /opt/course/3/result.txt: first `shop: REACHED`, then `crawler: BLOCKED`, each on its own line and nothing else."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-net", "kind": "value" },
+    { "label": "Namespace", "value": "earth", "kind": "resource" },
+    { "label": "Deployment", "value": "catalog", "kind": "resource" },
+    { "label": "Service", "value": "catalog", "kind": "resource" },
+    { "label": "Client Pod (allowed)", "value": "shop", "kind": "resource" },
+    { "label": "Client Pod (denied)", "value": "crawler", "kind": "resource" },
+    { "label": "Deny policy", "value": "catalog-default-deny", "kind": "resource" },
+    { "label": "Allow policy", "value": "catalog-allow-shop", "kind": "resource" },
+    { "label": "Catalog Pod label", "value": "app=catalog", "kind": "value" },
+    { "label": "Allowed client label", "value": "role=shop", "kind": "value" },
+    { "label": "Container port", "value": "8080", "kind": "value" },
+    { "label": "Test command", "value": "wget -qO- -T 3 http://catalog/hostname", "kind": "value" },
+    { "label": "File", "value": "/opt/course/3/result.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- default-deny\"; kubectl -n earth get netpol catalog-default-deny -o jsonpath='{.spec.podSelector.matchLabels} {.spec.policyTypes} ingress={.spec.ingress}{\"\\n\"}'\necho \"--- allow-shop\"; kubectl -n earth get netpol catalog-allow-shop -o jsonpath='{.spec.podSelector.matchLabels} {.spec.policyTypes} {.spec.ingress[0].from} {.spec.ingress[0].ports}{\"\\n\"}'\necho \"--- all policies\"; kubectl -n earth get netpol --no-headers\necho \"--- shop live\"; kubectl -n earth exec shop -- wget -qO- -T 3 http://catalog/hostname >/dev/null 2>&1 && echo REACHED || echo BLOCKED\necho \"--- crawler live\"; kubectl -n earth exec crawler -- wget -qO- -T 3 http://catalog/hostname >/dev/null 2>&1 && echo REACHED || echo BLOCKED\necho \"--- labels untouched\"; kubectl -n earth get pods -L role,app --no-headers\necho \"--- service untouched\"; kubectl -n earth get svc catalog -o jsonpath='{.spec.ports[0].port} {.spec.ports[0].targetPort}{\"\\n\"}'\necho \"--- result.txt\"; cat -A /opt/course/3/result.txt",
+  "passCriteria": [
+    "default-deny: {\"app\":\"catalog\"} [\"Ingress\"] ingress= (nothing after ingress=, meaning no allow rules)",
+    "allow-shop: {\"app\":\"catalog\"} [\"Ingress\"] [{\"podSelector\":{\"matchLabels\":{\"role\":\"shop\"}}}] [{\"port\":8080,\"protocol\":\"TCP\"}]",
+    "all policies: exactly two rows, catalog-default-deny and catalog-allow-shop",
+    "shop live: REACHED",
+    "crawler live: BLOCKED",
+    "labels untouched: shop has role shop, crawler has role crawler, both catalog Pods have app catalog",
+    "service untouched: 80 8080",
+    "result.txt: shop: REACHED$ then crawler: BLOCKED$ (two lines, nothing else)"
+  ],
+  "method": "A NetworkPolicy selects Pods with podSelector; once any policy selects a Pod, that Pod only accepts what some policy allows, so a policy with no ingress rules is a deny and a second policy adds the allow. Read the labels of both sides first (catalog Pods and the client Pods) and the port the container listens on, because the policy port is the Pod port, never the Service port. Prove the result from inside Pods with k exec; the node is not subject to Pod NetworkPolicy.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-net\nk config set-context --current --namespace=earth\nexport do=\"--dry-run=client -o yaml\"",
+      "explain": "Switch to the task context and make earth the default namespace so no policy lands in default. Set $do with no space around the equals sign."
+    },
+    {
+      "cmd": "k get pods --show-labels\nk get deploy catalog -o jsonpath='{.spec.template.spec.containers[0].ports}{\"\\n\"}'\nk get svc catalog",
+      "explain": "Read both sides before writing anything: catalog Pods carry app=catalog, the clients carry role=shop and role=crawler, and the container listens on 8080 while the Service exposes 80. The policy must use 8080."
+    },
+    {
+      "cmd": "vim /opt/course/3/deny.yaml",
+      "explain": "Write the deny policy from the kubernetes.io NetworkPolicy page, trimmed to:\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: catalog-default-deny\n  namespace: earth\nspec:\n  podSelector:\n    matchLabels:\n      app: catalog\n  policyTypes:\n  - Ingress\nWith policyTypes Ingress and no ingress list, nothing is allowed in. Leaving podSelector as {} would isolate every Pod in the namespace, which the task does not ask for."
+    },
+    {
+      "cmd": "vim /opt/course/3/allow.yaml",
+      "explain": "Write the allow policy:\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: catalog-allow-shop\n  namespace: earth\nspec:\n  podSelector:\n    matchLabels:\n      app: catalog\n  policyTypes:\n  - Ingress\n  ingress:\n  - from:\n    - podSelector:\n        matchLabels:\n          role: shop\n    ports:\n    - protocol: TCP\n      port: 8080\nThe from entry names the client by label; ports names the Pod port. Policies are additive, so this opens exactly one hole in the deny."
+    },
+    {
+      "cmd": "k apply -f /opt/course/3/deny.yaml -f /opt/course/3/allow.yaml\nk describe netpol catalog-allow-shop",
+      "explain": "Create both. describe prints the selector, the From and the port in plain words; check that it reads PodSelector: role=shop and 8080/TCP, not 80."
+    },
+    {
+      "cmd": "k exec shop -- wget -qO- -T 3 http://catalog/hostname\nk exec crawler -- wget -qO- -T 3 http://catalog/hostname",
+      "explain": "The test must run inside Pods: wget from the node would bypass Pod NetworkPolicy and prove nothing. shop prints a catalog Pod name; crawler hangs for 3 seconds and exits with 'download timed out'. -T 3 keeps the failure short."
+    },
+    {
+      "cmd": "printf 'shop: REACHED\\ncrawler: BLOCKED\\n' > /opt/course/3/result.txt\ncat -A /opt/course/3/result.txt",
+      "explain": "Write exactly the two requested lines. cat -A shows a $ at each line end and reveals stray spaces or a missing trailing newline."
+    }
+  ],
+  "lessons": [
+    "A policy that selects Pods and has no ingress rules is the deny; a second policy with a from rule is the allow. Policies only ever add permissions.",
+    "The port in a NetworkPolicy is the Pod's containerPort (8080), not the Service port (80): the policy is evaluated after the Service DNAT.",
+    "Inspect both sides before writing: the selected Pods' labels and the clients' labels, with --show-labels.",
+    "policyTypes: [Ingress] with no ingress list is the whole deny; forgetting policyTypes on a policy without rules still defaults to Ingress, but writing it is explicit and safe.",
+    "Prove a policy from inside a Pod with k exec and a short timeout; curl or wget from the node is not subject to Pod NetworkPolicy.",
+    "Keep the file shape literal: two lines, label, colon, space, verdict."
+  ],
+  "commonMistakes": [
+    "Creating the policies in default because the namespace was never set, so nothing changes in earth.",
+    "Using port 80 (the Service port) in the allow rule, so shop is blocked too.",
+    "Mistyping the client label (role: shops, app: shop) because the Pod labels were never read: only the policy side was inspected.",
+    "Testing with curl or wget from the node and concluding the policy does not work.",
+    "Putting the from and ports under separate ingress list items, which allows role=shop on every port and everyone on 8080.",
+    "Writing result.txt with REACHED/BLOCKED swapped or with extra text such as the wget output.",
+    "Applying a saved get -o yaml copy of an existing policy and hitting a resourceVersion Conflict instead of using k edit or a fresh file."
+  ]
+}

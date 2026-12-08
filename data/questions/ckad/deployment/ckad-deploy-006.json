@@ -1,0 +1,97 @@
+{
+  "id": "ckad-deploy-006",
+  "exam": "CKAD",
+  "domain": "Deployment",
+  "topic": "Blue/green switch by changing the Service selector, old colour kept running",
+  "set": 9,
+  "taskInSet": 1,
+  "weightPercent": 5,
+  "capMinutes": 5,
+  "kind": "build",
+  "context": "k8s-deploy",
+  "namespace": "mekong",
+  "tags": [
+    "deployment",
+    "blue-green",
+    "service",
+    "selector",
+    "labels",
+    "endpoints",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "blue-green-via-service-selector",
+    "service-selectors-and-endpoints"
+  ],
+  "setup": "kubectl config use-context k8s-deploy\nkubectl create ns mekong\nkubectl label ns mekong ckad=practice --overwrite\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: frontend-blue\n  namespace: mekong\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: frontend\n      color: blue\n  template:\n    metadata:\n      labels:\n        app: frontend\n        color: blue\n    spec:\n      containers:\n      - name: frontend\n        image: nginx:1.26-alpine\n        ports:\n        - containerPort: 80\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: frontend-green\n  namespace: mekong\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: frontend\n      color: green\n  template:\n    metadata:\n      labels:\n        app: frontend\n        color: green\n    spec:\n      containers:\n      - name: frontend\n        image: nginx:1.27-alpine\n        ports:\n        - containerPort: 80\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: frontend\n  namespace: mekong\nspec:\n  selector:\n    app: frontend\n    color: blue\n  ports:\n  - port: 80\n    targetPort: 80\nYAML\nkubectl -n mekong rollout status deploy frontend-blue --timeout=180s\nkubectl -n mekong rollout status deploy frontend-green --timeout=180s\nmkdir -p /opt/course/6\nkubectl -n mekong get svc frontend -o jsonpath='{.metadata.uid}' > /opt/course/6/.svc-uid\nclear && echo \"Task 1 ready. Start your timer.\"",
+  "situation": "Namespace mekong runs two versions of a frontend: Deployment frontend-blue (`nginx:1.26-alpine`, 2 replicas, Pods labelled `color=blue`) and Deployment frontend-green (`nginx:1.27-alpine`, 2 replicas, Pods labelled `color=green`), both Ready. Service frontend still routes to **blue**. Switch production traffic to **green** in one step, keeping blue available for a fast rollback.",
+  "requirements": [
+    {
+      "title": "Switch the Service",
+      "text": "Change Service frontend so that it sends traffic **only** to the green Pods (label `color=green`). The Service must keep its name, type and port `80`.",
+      "warn": "The Service **must not** route to any blue Pod after the switch. **Do not** delete and recreate the Service."
+    },
+    {
+      "title": "Keep blue running",
+      "text": "Deployment frontend-blue must remain **unchanged** with **2/2** Pods Running, ready to take traffic back."
+    },
+    {
+      "title": "Record the selector",
+      "text": "Write the Service selector after the switch, **exactly as** `kubectl get svc frontend -o jsonpath='{.spec.selector}'` prints it, to /opt/course/6/selector.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-deploy", "kind": "value" },
+    { "label": "Namespace", "value": "mekong", "kind": "resource" },
+    { "label": "Service", "value": "frontend", "kind": "resource" },
+    { "label": "Blue Deployment", "value": "frontend-blue", "kind": "resource" },
+    { "label": "Green Deployment", "value": "frontend-green", "kind": "resource" },
+    { "label": "Green label", "value": "color=green", "kind": "value" },
+    { "label": "File", "value": "/opt/course/6/selector.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- service\"; kubectl -n mekong get svc frontend -o jsonpath='{.spec.type} {.spec.ports[0].port} {.spec.selector}{\"\\n\"}'\necho \"--- same service object\"; [ \"$(kubectl -n mekong get svc frontend -o jsonpath='{.metadata.uid}')\" = \"$(cat /opt/course/6/.svc-uid)\" ] && echo SAME_SERVICE || echo RECREATED\necho \"--- endpoint pods\"; kubectl -n mekong get endpointslices -l kubernetes.io/service-name=frontend -o jsonpath='{range .items[*].endpoints[*]}{.targetRef.name}{\"\\n\"}{end}'\necho \"--- deployments\"; kubectl -n mekong get deploy -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.spec.replicas}{\"\\t\"}{.status.readyReplicas}{\"\\t\"}{.spec.template.spec.containers[0].image}{\"\\t\"}gen={.metadata.generation}{\"\\n\"}{end}'\necho \"--- blue pods running\"; kubectl -n mekong get pods -l color=blue --field-selector=status.phase=Running --no-headers | wc -l\necho \"--- selector.txt\"; cat -A /opt/course/6/selector.txt",
+  "passCriteria": [
+    "context: k8s-deploy",
+    "service: ClusterIP 80 {\"app\":\"frontend\",\"color\":\"green\"}",
+    "same service object: SAME_SERVICE (uid unchanged since setup, so the Service was edited, not recreated)",
+    "endpoint pods: exactly two names, both starting frontend-green-, none starting frontend-blue-",
+    "deployments: frontend-blue 2 2 nginx:1.26-alpine gen=1 and frontend-green 2 2 nginx:1.27-alpine gen=1",
+    "blue pods running: 2",
+    "selector.txt: {\"app\":\"frontend\",\"color\":\"green\"} (trailing $ optional)"
+  ],
+  "method": "Blue/green keeps two complete Deployments and moves traffic by editing the Service selector, which is instant and reversible. Read both sides first: the selector says app=frontend plus color=blue, the green Pods carry app=frontend plus color=green, so the switch is changing the colour value in the selector. Removing the colour key instead would select both colours, which is a half-switch and fails 'only green'. Nothing else moves: blue stays at 2 replicas as the rollback target. Verify from the Service side (endpoint slice targetRef names) rather than trusting the edit, then redirect the jsonpath output into the file.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-deploy\nk config set-context --current --namespace=mekong\nk get svc frontend -o jsonpath='{.spec.selector}{\"\\n\"}'\nk get pods -l app=frontend -L color",
+      "explain": "Namespace first, then both sides of the match: the Service selects app=frontend AND color=blue; -L color shows two blue and two green Pods, all Running. Only the colour value in the selector has to change."
+    },
+    {
+      "cmd": "k patch svc frontend -p '{\"spec\":{\"selector\":{\"app\":\"frontend\",\"color\":\"green\"}}}'",
+      "explain": "A merge patch replaces the selector map in place: same Service object, same ClusterIP, same uid, no recreate. k edit svc frontend and changing blue to green does the same. Keep color in the selector: dropping the key would match blue and green together."
+    },
+    {
+      "cmd": "k get endpointslices -l kubernetes.io/service-name=frontend -o jsonpath='{range .items[*].endpoints[*]}{.targetRef.name}{\"\\n\"}{end}'\nk get deploy",
+      "explain": "The endpoint slice names the backing Pods: both must be frontend-green-... and none frontend-blue-.... k get deploy shows blue still 2/2 and untouched."
+    },
+    {
+      "cmd": "k get svc frontend -o jsonpath='{.spec.selector}' > /opt/course/6/selector.txt\ncat -A /opt/course/6/selector.txt",
+      "explain": "Redirect the exact jsonpath the task names so the file has the exact shape, the JSON map {\"app\":\"frontend\",\"color\":\"green\"}. Do not hand-type it with spaces or a different key order."
+    }
+  ],
+  "lessons": [
+    "Blue/green: two full Deployments, one Service; the switch is a selector edit, the rollback is the same edit backwards.",
+    "Switch by changing the colour value, never by deleting the colour key: a looser selector matches both colours.",
+    "Verify from the Service side: endpoint slice targetRef names show which Pods receive traffic.",
+    "k patch svc with a merge patch replaces the selector map in one line without recreating the Service.",
+    "Files that must match a command's output are written by redirecting that command, never by typing."
+  ],
+  "commonMistakes": [
+    "Removing color: blue from the selector instead of changing it to green, so both colours get traffic.",
+    "Scaling blue to 0 or deleting it 'to be safe', which fails 'keep blue running'.",
+    "Deleting and recreating the Service, changing its ClusterIP and uid.",
+    "Forgetting the namespace and patching a Service in app-deploy or getting 'not found'.",
+    "Hand-typing selector.txt with spaces ({\"app\": \"frontend\", ...}) instead of redirecting the jsonpath output.",
+    "Checking only the Service YAML after the edit without looking at the endpoints, so a typo in green goes unnoticed."
+  ]
+}

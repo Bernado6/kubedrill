@@ -1,0 +1,86 @@
+{
+  "id": "ckad-net-002",
+  "exam": "CKAD",
+  "domain": "Services and Networking",
+  "topic": "NodePort Service with a fixed node port",
+  "set": 1,
+  "taskInSet": 2,
+  "weightPercent": 5,
+  "capMinutes": 5,
+  "kind": "build",
+  "context": "k8s-net",
+  "namespace": "venus",
+  "tags": [
+    "service",
+    "nodeport",
+    "expose",
+    "curl",
+    "output-file",
+    "jsonpath"
+  ],
+  "requires": {},
+  "concepts": [
+    "service-types-clusterip-nodeport-loadbalancer",
+    "service-port-vs-targetport-vs-containerport",
+    "nodeport-range-30000-32767"
+  ],
+  "setup": "kubectl config use-context k8s-net\nkubectl create ns venus\nkubectl label ns venus ckad=practice\nkubectl -n venus create deploy api --image=nginx:1.27-alpine --replicas=2 --port=80\nkubectl -n venus rollout status deploy api --timeout=180s\nclear && echo \"Task 2 ready. Start your timer.\"",
+  "situation": "Deployment api runs 2 nginx Pods in Namespace venus. The team wants to reach it from outside the cluster on a fixed port on the node.",
+  "requirements": [
+    "Expose Deployment api with a Service named api-np of type NodePort in Namespace venus. The Service port must be 8080, the target port 80, and the node port must be exactly 30080.",
+    "Write the node port of api-np, the number only, to the file /opt/course/2/nodeport.txt.",
+    "Write the node's internal IP, exactly as it appears in the INTERNAL-IP column of kubectl get nodes -o wide, to the file /opt/course/2/node-ip.txt.",
+    "From the node, run curl -s against that internal IP on port 30080 and save the full response to /opt/course/2/response.html."
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- service\"; kubectl -n venus get svc api-np -o jsonpath='{.spec.type} {.spec.ports[0].port} {.spec.ports[0].targetPort} {.spec.ports[0].nodePort} {.spec.selector}{\"\\n\"}'\necho \"--- endpoints\"; kubectl -n venus get ep api-np\necho \"--- nodeport.txt\"; cat -A /opt/course/2/nodeport.txt\necho \"--- node-ip.txt\"; cat -A /opt/course/2/node-ip.txt\necho \"--- node INTERNAL-IP\"; kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type==\"InternalIP\")].address}{\"\\n\"}'\necho \"--- response.html\"; wc -c /opt/course/2/response.html; head -4 /opt/course/2/response.html\necho \"--- live curl\"; curl -s -o /dev/null -w '%{http_code}\\n' \"http://$(cat /opt/course/2/node-ip.txt):30080\"",
+  "passCriteria": [
+    "service line: NodePort 8080 80 30080 {\"app\":\"api\"}",
+    "endpoints: two IP:80 entries",
+    "nodeport.txt: 30080$ (the number only; cat -A shows $ at the line end)",
+    "node-ip.txt: the same address as the node INTERNAL-IP line, e.g. 192.168.1.50$",
+    "response.html starts with <!DOCTYPE html> and contains 'Welcome to nginx!'",
+    "live curl: 200"
+  ],
+  "method": "A NodePort Service is a ClusterIP Service plus a port opened on every node. kubectl expose sets type, port and targetPort but cannot set the node port, so generate YAML, add nodePort, apply. Unlike a ClusterIP name, a node port is reachable from the node's own shell, so curl runs on the node.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-net\nk config set-context --current --namespace=venus\nexport do=\"--dry-run=client -o yaml\"",
+      "explain": "Switch to the task context, make venus the default namespace so no command lands in default, and set the $do shortcut (no spaces around =)."
+    },
+    {
+      "cmd": "k expose deploy api --name=api-np --type=NodePort --port=8080 --target-port=80 $do > /opt/course/2/svc.yaml\nvim /opt/course/2/svc.yaml",
+      "explain": "expose copies the Deployment's selector (app=api) so you cannot mistype it. --port is the Service port, --target-port the container port. $do prints the YAML instead of creating, because expose has no flag for the node port. In vim add `nodePort: 30080` under the ports entry, then :wq."
+    },
+    {
+      "cmd": "k apply -f /opt/course/2/svc.yaml\nk get svc api-np\nk get ep api-np",
+      "explain": "apply creates the Service. The PORT(S) column must read 8080:30080/TCP, and endpoints must show two Pod IPs on :80, proving the selector and targetPort are right."
+    },
+    {
+      "cmd": "k get svc api-np -o jsonpath='{.spec.ports[0].nodePort}{\"\\n\"}' > /opt/course/2/nodeport.txt\ncat /opt/course/2/nodeport.txt",
+      "explain": "jsonpath prints exactly the field, nothing else. The {\"\\n\"} adds the newline so the file is a proper single line. Spell it jsonpath, not jasonpath."
+    },
+    {
+      "cmd": "k get nodes -o wide --no-headers | awk '{print $6}' > /opt/course/2/node-ip.txt\ncat /opt/course/2/node-ip.txt",
+      "explain": "The INTERNAL-IP is column 6 of get nodes -o wide. --no-headers drops the title row and awk keeps the column verbatim, which is what 'exactly as shown' asks for. On a single-node cluster this is one line."
+    },
+    {
+      "cmd": "curl -s \"http://$(cat /opt/course/2/node-ip.txt):30080\" > /opt/course/2/response.html\nhead -4 /opt/course/2/response.html",
+      "explain": "A node port is open on the node itself, so this curl runs on the node, not in a Pod. This is the opposite of Task 1, where the Service name only resolved inside the cluster. The > writes the response where the task wants it."
+    }
+  ],
+  "lessons": [
+    "kubectl expose cannot set nodePort: generate with $do, add nodePort in the YAML, apply.",
+    "expose copies the Deployment selector, so prefer it over writing a Service from scratch.",
+    "PORT(S) 8080:30080/TCP means Service port 8080, node port 30080.",
+    "A node port is reachable from the node's shell; a ClusterIP name is not. Pick where curl runs from the Service type.",
+    "'Number only' means jsonpath to the field; 'exactly as shown' means --no-headers | awk on the column."
+  ],
+  "commonMistakes": [
+    "Creating the Service in default because the namespace was never set.",
+    "Running expose without $do, then fighting to add nodePort to a live object; k edit svc works, delete and recreate wastes time.",
+    "Swapping --port and --target-port (Service port 80, targetPort 8080) so endpoints exist but curl fails.",
+    "Writing the whole kubectl line or the PORT(S) column to nodeport.txt instead of the number alone.",
+    "Choosing a node port outside 30000-32767, which the API server rejects.",
+    "Typing export do= \"...\" with a space, so $do is empty and expose creates the Service immediately."
+  ]
+}

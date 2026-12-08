@@ -1,0 +1,117 @@
+{
+  "id": "ckad-obs-006",
+  "exam": "CKAD",
+  "domain": "Observability and Maintenance",
+  "topic": "kubectl top: busiest Pod, busiest container, biggest memory user, node CPU%",
+  "set": 10,
+  "taskInSet": 1,
+  "weightPercent": 5,
+  "capMinutes": 5,
+  "kind": "output-file",
+  "context": "k8s-obs",
+  "namespace": "olympus",
+  "tags": [
+    "top",
+    "metrics-server",
+    "sort-by",
+    "containers",
+    "node",
+    "cpu",
+    "memory",
+    "output-file"
+  ],
+  "requires": { "metricsServer": true },
+  "concepts": [
+    "kubectl-top-pod-and-node",
+    "pod-metrics-vs-container-metrics"
+  ],
+  "setup": "kubectl config use-context k8s-obs\nkubectl create ns olympus\nkubectl label ns olympus ckad=practice\nkubectl apply -f - <<'YAML'\napiVersion: v1\nkind: Pod\nmetadata:\n  name: report-red\n  namespace: olympus\n  labels:\n    app: report\nspec:\n  containers:\n  - name: main\n    image: busybox:1.36\n    command: [\"sh\", \"-c\", \"while true; do :; done\"]\n    resources:\n      limits:\n        cpu: 180m\n        memory: 32Mi\n---\napiVersion: v1\nkind: Pod\nmetadata:\n  name: report-gold\n  namespace: olympus\n  labels:\n    app: report\nspec:\n  containers:\n  - name: main\n    image: busybox:1.36\n    command: [\"sh\", \"-c\", \"while true; do :; done\"]\n    resources:\n      limits:\n        cpu: 120m\n        memory: 32Mi\n  - name: sidecar\n    image: busybox:1.36\n    command: [\"sh\", \"-c\", \"while true; do :; done\"]\n    resources:\n      limits:\n        cpu: 120m\n        memory: 32Mi\n---\napiVersion: v1\nkind: Pod\nmetadata:\n  name: report-blue\n  namespace: olympus\n  labels:\n    app: report\nspec:\n  containers:\n  - name: main\n    image: busybox:1.36\n    command: [\"sh\", \"-c\", \"head -c 50000000 /dev/zero > /dev/shm/blob; while true; do sleep 3600; done\"]\n    resources:\n      limits:\n        cpu: 50m\n        memory: 128Mi\n---\napiVersion: v1\nkind: Pod\nmetadata:\n  name: report-green\n  namespace: olympus\n  labels:\n    app: report\nspec:\n  containers:\n  - name: main\n    image: busybox:1.36\n    command: [\"sh\", \"-c\", \"while true; do sleep 3600; done\"]\n    resources:\n      limits:\n        cpu: 50m\n        memory: 32Mi\nYAML\nkubectl -n olympus wait --for=condition=Ready pod -l app=report --timeout=120s\nclear && echo \"Task 1 ready. Wait about 60 seconds for metrics, then start your timer.\"",
+  "situation": "Namespace olympus runs four reporting Pods and the node is busier than expected. metrics-server is installed; allow **about 60 seconds** after the setup before `kubectl top` has data. Find out where the resources go.",
+  "requirements": [
+    {
+      "title": "Busiest Pod",
+      "text": "Write the name of the Pod in Namespace olympus that uses the **most CPU in total**, **the Pod name only**, to /opt/course/6/top-pod.txt."
+    },
+    {
+      "title": "Busiest container",
+      "text": "Write the single **container** in Namespace olympus that uses the most CPU, in exactly the form `<pod>/<container>`, to /opt/course/6/top-container.txt."
+    },
+    {
+      "title": "Biggest memory user",
+      "text": "Write the name of the Pod in Namespace olympus with the **highest memory** usage, **the Pod name only**, to /opt/course/6/top-memory.txt.",
+      "warn": "**Do not** modify, restart or delete any Pod in olympus."
+    },
+    {
+      "title": "Node CPU percent",
+      "text": "Write the node's **CPU%** value from `kubectl top node --no-headers`, **the CPU% column only** including the `%` sign (for example `7%`), to /opt/course/6/node.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-obs", "kind": "value" },
+    { "label": "Namespace", "value": "olympus", "kind": "resource" },
+    { "label": "Node", "value": "quantum", "kind": "resource" },
+    { "label": "File 1", "value": "/opt/course/6/top-pod.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/6/top-container.txt", "kind": "path" },
+    { "label": "File 3", "value": "/opt/course/6/top-memory.txt", "kind": "path" },
+    { "label": "File 4", "value": "/opt/course/6/node.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- pods restarts\"; kubectl -n olympus get pods -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.status.containerStatuses[*].restartCount}{\"\\n\"}{end}'\necho \"--- live top pod by cpu\"; kubectl -n olympus top pod --no-headers --sort-by=cpu\necho \"--- live top container by cpu\"; kubectl -n olympus top pod --containers --no-headers --sort-by=cpu | head -3\necho \"--- live top pod by memory\"; kubectl -n olympus top pod --no-headers --sort-by=memory | head -1\necho \"--- live top node\"; kubectl top node --no-headers\necho \"--- top-pod.txt\"; cat -A /opt/course/6/top-pod.txt\necho \"--- top-container.txt\"; cat -A /opt/course/6/top-container.txt\necho \"--- top-memory.txt\"; cat -A /opt/course/6/top-memory.txt\necho \"--- node.txt\"; cat -A /opt/course/6/node.txt",
+  "passCriteria": [
+    "pods restarts: four rows, all 0 (report-gold shows 0 0)",
+    "live top pod by cpu: report-gold first (about 240m), then report-red (about 180m)",
+    "live top container by cpu: report-red main first (about 180m), then report-gold main and sidecar (about 120m each)",
+    "live top pod by memory: report-blue (about 50Mi)",
+    "live top node: one row quantum with CPU(cores), CPU%, MEMORY(bytes), MEMORY%",
+    "top-pod.txt: report-gold$",
+    "top-container.txt: report-red/main$",
+    "top-memory.txt: report-blue$",
+    "node.txt: a percentage with the % sign, e.g. 9%$, within a few points of the live CPU% column (no node name, no cores)"
+  ],
+  "method": "k top pod shows usage summed per Pod; k top pod --containers breaks it down per container, and the two rankings disagree when a Pod has several busy containers. k top node shows the node's totals with absolute and percent columns. --sort-by=cpu or memory puts the top consumer first and --no-headers makes the first line the answer, so a short awk picks the exact column. Read, do not estimate: the task is about the live numbers.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-obs\nk config set-context --current --namespace=olympus",
+      "explain": "Context and namespace first, so top runs against olympus and not default."
+    },
+    {
+      "cmd": "k top pod --sort-by=cpu",
+      "explain": "Pod-level usage, highest first. report-gold leads with about 240m because its two containers add up, even though each alone is smaller than report-red's single container at about 180m. If you get 'metrics not available yet', wait a few seconds and retry."
+    },
+    {
+      "cmd": "k top pod --sort-by=cpu --no-headers | head -1 | awk '{print $1}' > /opt/course/6/top-pod.txt\ncat /opt/course/6/top-pod.txt",
+      "explain": "--no-headers removes the title row so head -1 is the top Pod; awk prints only column 1, the name, which is the shape asked for."
+    },
+    {
+      "cmd": "k top pod --containers --sort-by=cpu",
+      "explain": "Per-container view: columns POD, NAME, CPU, MEMORY. report-red/main is the single busiest container at about 180m; report-gold's containers are about 120m each. This is the trap: the busiest Pod and the busiest container are different."
+    },
+    {
+      "cmd": "k top pod --containers --sort-by=cpu --no-headers | head -1 | awk '{print $1\"/\"$2}' > /opt/course/6/top-container.txt\ncat /opt/course/6/top-container.txt",
+      "explain": "Columns 1 and 2 are pod and container; awk joins them with the slash the task prescribes. Typing it by hand is fine too, but copy the names exactly."
+    },
+    {
+      "cmd": "k top pod --sort-by=memory --no-headers | head -1 | awk '{print $1}' > /opt/course/6/top-memory.txt\ncat /opt/course/6/top-memory.txt",
+      "explain": "Same pattern sorted by memory. report-blue holds a 50 MB file in /dev/shm, which is tmpfs and counts against the container's memory, so it leads with about 50Mi."
+    },
+    {
+      "cmd": "k top node\nk top node --no-headers | awk '{print $3}' > /opt/course/6/node.txt\ncat -A /opt/course/6/node.txt",
+      "explain": "k top node prints NAME, CPU(cores), CPU%, MEMORY(bytes), MEMORY%; CPU% is column 3, so awk '{print $3}' gives for example 9%. There is one node here, so one line; on a multi-node cluster you would name the node (k top node quantum) first. cat -A shows the % and the trailing $, nothing else."
+    }
+  ],
+  "lessons": [
+    "k top pod = per Pod, k top pod --containers = per container; a multi-container Pod can top one list and not the other.",
+    "--sort-by=cpu|memory sorts descending; with --no-headers the first line is the answer.",
+    "k top node has five columns: NAME, CPU(cores), CPU%, MEMORY(bytes), MEMORY%; pick the column the task names, not the absolute value next to it.",
+    "metrics-server needs about a minute of data; 'metrics not available yet' means wait, not that it is broken.",
+    "awk '{print $N}' for single-column output shapes; never paste the whole table line into the file. k describe node shows requests and limits, which are not usage."
+  ],
+  "commonMistakes": [
+    "Writing report-red as the busiest Pod after looking only at the --containers view (or report-gold as the busiest container).",
+    "Pasting the whole top line (name plus CPU plus memory) into the file instead of the name alone.",
+    "Writing the CPU(cores) value (e.g. 412m) or the node name into node.txt instead of the CPU% column, or dropping the % sign.",
+    "Running k top in default because the namespace was never set: 'No resources found'.",
+    "Giving up on 'metrics not available yet' instead of waiting a few seconds.",
+    "Reading requests/limits from k describe pod and treating them as usage.",
+    "Writing report-red/main as report-red:main or main/report-red: the prescribed shape is <pod>/<container>."
+  ]
+}

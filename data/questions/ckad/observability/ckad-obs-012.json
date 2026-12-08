@@ -1,0 +1,107 @@
+{
+  "id": "ckad-obs-012",
+  "exam": "CKAD",
+  "domain": "Observability and Maintenance",
+  "topic": "Exit codes, termination messages and last state",
+  "set": 15,
+  "taskInSet": 2,
+  "weightPercent": 6,
+  "capMinutes": 8,
+  "kind": "investigate",
+  "context": "k8s-obs",
+  "namespace": "ararat",
+  "tags": [
+    "crashloopbackoff",
+    "exit-code",
+    "termination-message",
+    "lastState",
+    "jsonpath",
+    "describe",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "container-restart-and-last-state",
+    "termination-message-path-and-policy",
+    "jsonpath-for-container-statuses"
+  ],
+  "setup": "kubectl config use-context k8s-obs\nkubectl create ns ararat 2>/dev/null\nkubectl label ns ararat ckad=practice --overwrite\nkubectl -n ararat delete deploy batchy quiet --ignore-not-found 2>/dev/null\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: batchy\n  namespace: ararat\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: batchy\n  template:\n    metadata:\n      labels:\n        app: batchy\n    spec:\n      containers:\n      - name: batchy\n        image: busybox:1.36\n        command: [\"sh\", \"-c\", \"printf 'disk quota exceeded' > /dev/termination-log; sleep 5; exit 7\"]\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: quiet\n  namespace: ararat\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: quiet\n  template:\n    metadata:\n      labels:\n        app: quiet\n    spec:\n      containers:\n      - name: quiet\n        image: busybox:1.36\n        command: [\"sh\", \"-c\", \"echo 'fatal: config missing'; exit 2\"]\n        terminationMessagePolicy: FallbackToLogsOnError\nYAML\nfor d in batchy quiet; do for i in $(seq 1 30); do [ -n \"$(kubectl -n ararat get pods -l app=$d -o jsonpath='{.items[0].status.containerStatuses[0].lastState.terminated.exitCode}' 2>/dev/null)\" ] && break; sleep 3; done; done\nclear && echo \"Set 15 Task 2 ready. Start your timer.\"",
+  "situation": "Two Deployments in Namespace ararat, batchy and quiet, have been **restarting since they were rolled out**. Neither Pod has useful current logs. The on-call engineer needs the facts the kubelet recorded about the **last terminated run** of each container, read from the cluster, not guessed.",
+  "requirements": [
+    {
+      "title": "Exit code and message of batchy",
+      "text": "From the **last terminated state** of the container in the Pod of Deployment batchy (`.status.containerStatuses[0].lastState.terminated`), write its **exit code** and its **termination message** as exactly two lines, `exitcode=<code>` then `message=<message>`, to /opt/course/12/batchy.txt.",
+      "warn": "**Do not edit, scale, restart or delete** either Deployment or its Pods; the values must come from the Pods as they are."
+    },
+    {
+      "title": "Termination message of quiet",
+      "text": "Write the **termination message** recorded for the container in the Pod of Deployment quiet, **the message text only**, to /opt/course/12/quiet.txt."
+    },
+    {
+      "title": "Current waiting reason of batchy",
+      "text": "Write the **reason** of the **current waiting state** of batchy's container (`.state.waiting.reason`) while it is backing off between restarts, **the reason word only**, to /opt/course/12/reason.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-obs", "kind": "value" },
+    { "label": "Namespace", "value": "ararat", "kind": "resource" },
+    { "label": "Deployment 1", "value": "batchy", "kind": "resource" },
+    { "label": "Deployment 2", "value": "quiet", "kind": "resource" },
+    { "label": "Line 1 shape", "value": "exitcode=<code>", "kind": "value" },
+    { "label": "Line 2 shape", "value": "message=<message>", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/12/batchy.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/12/quiet.txt", "kind": "path" },
+    { "label": "File 3", "value": "/opt/course/12/reason.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- pods\"; kubectl -n ararat get pods\necho \"--- deployments generation\"; kubectl -n ararat get deploy batchy quiet -o jsonpath='{range .items[*]}{.metadata.name} generation={.metadata.generation} replicas={.spec.replicas}{\"\\n\"}{end}'\necho \"--- batchy live lastState\"; kubectl -n ararat get pods -l app=batchy -o jsonpath='{range .items[*]}exitCode={.status.containerStatuses[0].lastState.terminated.exitCode} reason={.status.containerStatuses[0].lastState.terminated.reason} message={.status.containerStatuses[0].lastState.terminated.message}{\"\\n\"}{end}'\necho \"--- batchy.txt\"; cat -A /opt/course/12/batchy.txt\necho \"--- quiet live message\"; kubectl -n ararat get pods -l app=quiet -o jsonpath='{.items[0].status.containerStatuses[0].lastState.terminated.message}' | cat -A; echo\necho \"--- quiet.txt\"; cat -A /opt/course/12/quiet.txt\necho \"--- batchy live state\"; kubectl -n ararat get pods -l app=batchy -o jsonpath='{.items[0].status.containerStatuses[0].state}{\"\\n\"}'\necho \"--- reason.txt\"; cat -A /opt/course/12/reason.txt",
+  "passCriteria": [
+    "pods: one batchy-* and one quiet-* Pod, STATUS CrashLoopBackOff (or Running/Error between restarts), RESTARTS > 0",
+    "deployments generation: both generation=1 replicas=1 (nothing edited or scaled)",
+    "batchy live lastState: exitCode=7 reason=Error message=disk quota exceeded",
+    "batchy.txt: exactly two lines, exitcode=7$ then message=disk quota exceeded$",
+    "quiet live message: fatal: config missing$ (the fallback copies the log line, newline included)",
+    "quiet.txt: fatal: config missing$ as the only non-empty line; one trailing empty line is accepted",
+    "batchy live state: a waiting object with reason CrashLoopBackOff, or running if you caught the 5-second run window",
+    "reason.txt: CrashLoopBackOff$ and nothing else"
+  ],
+  "method": "A restarting container has two stories in its status: state is what it is doing now (waiting with reason CrashLoopBackOff, or briefly running), lastState.terminated is how the previous run ended: exitCode, reason and message. The message is only filled when the process wrote to /dev/termination-log, or when terminationMessagePolicy is FallbackToLogsOnError and the container exited non-zero, in which case the kubelet copies the tail of the log into it. Read everything from the Pod status with describe or jsonpath; logs --previous would show nothing for a process that never wrote to stdout.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-obs\nk config set-context --current --namespace=ararat\nk get pods",
+      "explain": "Context, namespace, then one listing: both Pods show CrashLoopBackOff with growing RESTARTS. Pod names are random, so the next steps select by label instead of copying names."
+    },
+    {
+      "cmd": "k describe pod -l app=batchy | grep -A8 'Last State'",
+      "explain": "describe prints Last State: Terminated, Reason: Error, Exit Code: 7 and Message: disk quota exceeded, which comes from /dev/termination-log. This is the one-look confirmation before writing anything; k logs --previous on this Pod is empty because the process never printed to stdout."
+    },
+    {
+      "cmd": "k get pods -l app=batchy -o jsonpath='exitcode={.items[0].status.containerStatuses[0].lastState.terminated.exitCode}{\"\\n\"}message={.items[0].status.containerStatuses[0].lastState.terminated.message}{\"\\n\"}' > /opt/course/12/batchy.txt\ncat -A /opt/course/12/batchy.txt",
+      "explain": "One jsonpath template renders both required lines in the exact shape, with literal text around the fields and {\"\\n\"} between them. Reading from lastState (not state, which is waiting) is the key: state.terminated is empty while the container waits. cat -A shows exactly two lines ending in $."
+    },
+    {
+      "cmd": "k get pods -l app=quiet -o jsonpath='{.items[0].status.containerStatuses[0].lastState.terminated.message}' > /opt/course/12/quiet.txt\ncat -A /opt/course/12/quiet.txt",
+      "explain": "quiet never wrote /dev/termination-log, but its policy FallbackToLogsOnError makes the kubelet copy the last log lines into the message because the exit code was non-zero. The copied text already ends with the log's newline, so no {\"\\n\"} is needed; adding one only produces a tolerated empty line."
+    },
+    {
+      "cmd": "k get pods -l app=batchy -o jsonpath='{.items[0].status.containerStatuses[0].state.waiting.reason}{\"\\n\"}' > /opt/course/12/reason.txt\ncat -A /opt/course/12/reason.txt",
+      "explain": "state.waiting.reason is CrashLoopBackOff while the kubelet backs off. batchy runs for 5 seconds each attempt; if cat -A shows only $, you caught the running window: wait a few seconds and run the command again instead of typing the word by hand."
+    }
+  ],
+  "lessons": [
+    "state = now (waiting/running/terminated), lastState = the previous run; a crash-looping container's exit code and message live in lastState.terminated.",
+    "terminated.message is empty unless the process wrote /dev/termination-log or terminationMessagePolicy: FallbackToLogsOnError copied the log tail after a non-zero exit.",
+    "k describe pod shows Last State, Exit Code and Message in one block; jsonpath gives the same values in a file-ready shape.",
+    "A jsonpath template can carry literal text (exitcode=...) and {\"\\n\"} to produce the exact lines a task asks for.",
+    "Always cat -A the result: an empty $ line means the field was empty at that instant, not that the task is done.",
+    "Investigation tasks forbid restarts for a reason: a rollout replaces the Pod and lastState starts from zero."
+  ],
+  "commonMistakes": [
+    "Reading .state.terminated instead of .lastState.terminated and getting an empty exit code.",
+    "Trying k logs --previous for batchy's message: the process wrote the termination log, not stdout, so the logs are empty.",
+    "Writing the message as 'Message: disk quota exceeded' or the exit code as 'Exit Code: 7' instead of the exact exitcode=/message= shape.",
+    "Typing jasonpath or a wrong field (containerStatus, lastState.terminated.exitcode) and getting no output, then guessing the values.",
+    "Running k rollout restart or deleting the Pod 'to see it fresh', which resets lastState and changes the Deployment generation.",
+    "Forgetting the namespace: k get pods in default is empty and every jsonpath returns nothing.",
+    "Catching batchy in its 5-second running window and saving an empty reason.txt without checking."
+  ]
+}

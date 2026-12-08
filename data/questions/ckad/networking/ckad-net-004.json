@@ -1,0 +1,122 @@
+{
+  "id": "ckad-net-004",
+  "exam": "CKAD",
+  "domain": "Services and Networking",
+  "topic": "Egress NetworkPolicy with a DNS exception",
+  "set": 1,
+  "taskInSet": 4,
+  "weightPercent": 8,
+  "capMinutes": 10,
+  "kind": "build",
+  "context": "k8s-net",
+  "namespace": "mars",
+  "tags": [
+    "networkpolicy",
+    "egress",
+    "dns",
+    "namespaceSelector",
+    "kube-dns",
+    "wget",
+    "exec",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "policy-types-ingress-egress",
+    "networkpolicy-egress-needs-dns",
+    "networkpolicy-selector-and-vs-or",
+    "networkpolicy-ports-are-pod-ports"
+  ],
+  "setup": "kubectl config use-context k8s-net\nkubectl create ns mars 2>/dev/null\nkubectl label ns mars ckad=practice --overwrite\nkubectl -n mars delete netpol worker-egress --ignore-not-found\nkubectl apply -f - <<'YAML'\napiVersion: v1\nkind: Pod\nmetadata:\n  name: worker\n  namespace: mars\n  labels:\n    app: worker\nspec:\n  containers:\n  - name: worker\n    image: busybox:1.36\n    command: [\"sleep\", \"86400\"]\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\n  namespace: mars\n  labels:\n    app: api\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: api\n  template:\n    metadata:\n      labels:\n        app: api\n    spec:\n      containers:\n      - name: api\n        image: registry.k8s.io/e2e-test-images/agnhost:2.47\n        args: [\"netexec\", \"--http-port=8080\"]\n        ports:\n        - containerPort: 8080\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: api\n  namespace: mars\nspec:\n  selector:\n    app: api\n  ports:\n  - port: 80\n    targetPort: 8080\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: metrics\n  namespace: mars\n  labels:\n    app: metrics\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: metrics\n  template:\n    metadata:\n      labels:\n        app: metrics\n    spec:\n      containers:\n      - name: metrics\n        image: registry.k8s.io/e2e-test-images/agnhost:2.47\n        args: [\"netexec\", \"--http-port=8080\"]\n        ports:\n        - containerPort: 8080\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: metrics\n  namespace: mars\nspec:\n  selector:\n    app: metrics\n  ports:\n  - port: 80\n    targetPort: 8080\nYAML\nkubectl -n mars rollout status deploy api --timeout=180s\nkubectl -n mars rollout status deploy metrics --timeout=180s\nkubectl -n mars wait pod worker --for=condition=Ready --timeout=120s\nclear && echo \"Task 4 ready. Start your timer.\"",
+  "situation": "Pod worker in Namespace mars processes jobs and should talk **only** to Service api. Right now it can open connections to anything, including Service metrics in the same Namespace. Lock down what worker may connect to, without breaking name resolution.",
+  "requirements": [
+    {
+      "title": "Restrict worker egress",
+      "text": "Create a NetworkPolicy named worker-egress in Namespace mars that applies to Pods labelled `app=worker` and restricts **outgoing** traffic only. It must allow connections to Pods labelled `app=api` on **TCP port** `8080` and **nothing else** in the cluster, except DNS.",
+      "warn": "**Do not** create any other NetworkPolicy and **do not change** the Pods, Deployments or Services."
+    },
+    {
+      "title": "Keep DNS working",
+      "text": "The same policy must allow worker to reach the cluster DNS: **UDP and TCP port** `53` to Pods labelled `k8s-app=kube-dns` in Namespace kube-system. Select the Namespace with the label `kubernetes.io/metadata.name: kube-system`."
+    },
+    {
+      "title": "Prove it from inside worker",
+      "text": "From Pod worker, `wget -qO- -T 3 http://api/hostname` **must succeed** and `wget -qO- -T 3 http://metrics/hostname` **must fail** (time out)."
+    },
+    {
+      "title": "Record the result",
+      "text": "Write exactly two lines to /opt/course/4/result.txt: first `api: REACHED`, then `metrics: BLOCKED`, nothing else."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-net", "kind": "value" },
+    { "label": "Namespace", "value": "mars", "kind": "resource" },
+    { "label": "Client Pod", "value": "worker", "kind": "resource" },
+    { "label": "Allowed Service", "value": "api", "kind": "resource" },
+    { "label": "Denied Service", "value": "metrics", "kind": "resource" },
+    { "label": "Policy", "value": "worker-egress", "kind": "resource" },
+    { "label": "Policy Pod label", "value": "app=worker", "kind": "value" },
+    { "label": "Allowed target label", "value": "app=api", "kind": "value" },
+    { "label": "DNS Pod label", "value": "k8s-app=kube-dns", "kind": "value" },
+    { "label": "DNS Namespace label", "value": "kubernetes.io/metadata.name: kube-system", "kind": "value" },
+    { "label": "API Pod port", "value": "8080", "kind": "value" },
+    { "label": "DNS port", "value": "53", "kind": "value" },
+    { "label": "File", "value": "/opt/course/4/result.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- policy selector and types\"; kubectl -n mars get netpol worker-egress -o jsonpath='{.spec.podSelector.matchLabels} {.spec.policyTypes}{\"\\n\"}'\necho \"--- egress rules (one per line: to | ports)\"; kubectl -n mars get netpol worker-egress -o jsonpath='{range .spec.egress[*]}{.to}{\" | \"}{.ports}{\"\\n\"}{end}'\necho \"--- ingress rules (must be empty)\"; kubectl -n mars get netpol worker-egress -o jsonpath='{.spec.ingress}{\"\\n\"}'\necho \"--- all policies in mars\"; kubectl -n mars get netpol --no-headers\necho \"--- dns live\"; kubectl -n mars exec worker -- nslookup api.mars.svc.cluster.local >/dev/null 2>&1 && echo RESOLVED || echo NO-DNS\necho \"--- api live\"; kubectl -n mars exec worker -- wget -qO- -T 3 http://api/hostname >/dev/null 2>&1 && echo REACHED || echo BLOCKED\necho \"--- metrics live\"; kubectl -n mars exec worker -- wget -qO- -T 3 http://metrics/hostname >/dev/null 2>&1 && echo REACHED || echo BLOCKED\necho \"--- labels untouched\"; kubectl -n mars get pods -L app --no-headers\necho \"--- result.txt\"; cat -A /opt/course/4/result.txt",
+  "passCriteria": [
+    "policy selector and types: {\"app\":\"worker\"} [\"Egress\"]",
+    "egress rules: two lines in any order; one reads [{\"podSelector\":{\"matchLabels\":{\"app\":\"api\"}}}] | [{\"port\":8080,\"protocol\":\"TCP\"}], the other reads [{\"namespaceSelector\":{\"matchLabels\":{\"kubernetes.io/metadata.name\":\"kube-system\"}},\"podSelector\":{\"matchLabels\":{\"k8s-app\":\"kube-dns\"}}}] | [{\"port\":53,\"protocol\":\"UDP\"},{\"port\":53,\"protocol\":\"TCP\"}] (the two DNS ports may be in either order; namespaceSelector and podSelector must be in the same to item)",
+    "ingress rules: empty line",
+    "all policies in mars: exactly one row, worker-egress",
+    "dns live: RESOLVED",
+    "api live: REACHED",
+    "metrics live: BLOCKED",
+    "labels untouched: worker has app worker, the api Pod app api, the metrics Pod app metrics",
+    "result.txt: api: REACHED$ then metrics: BLOCKED$"
+  ],
+  "method": "An egress policy isolates the selected Pods for outgoing traffic the moment policyTypes contains Egress; from then on only listed destinations are reachable, and that includes DNS, so every egress policy needs a rule for kube-dns or no name resolves. Each item in a to list is one destination; a namespaceSelector and a podSelector written in the same item are ANDed (those Pods in that namespace), written as two items they are ORed (whole namespace plus those Pods anywhere). Ports are Pod ports, so the api rule uses 8080 even though the Service listens on 80.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-net\nk config set-context --current --namespace=mars",
+      "explain": "Switch to the task context and make mars the default namespace so the policy is created where the Pods are."
+    },
+    {
+      "cmd": "k get pods --show-labels\nk get svc\nk -n kube-system get pods -l k8s-app=kube-dns --show-labels\nk get ns kube-system --show-labels",
+      "explain": "Read every label the policy will name: app=worker, app=api, and k8s-app=kube-dns in kube-system. The Namespace carries kubernetes.io/metadata.name=kube-system automatically, which is what the namespaceSelector will match. The Services listen on 80 but the api Pod listens on 8080."
+    },
+    {
+      "cmd": "vim /opt/course/4/netpol.yaml",
+      "explain": "Start from the kubernetes.io NetworkPolicy example and keep only the egress part:\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: worker-egress\n  namespace: mars\nspec:\n  podSelector:\n    matchLabels:\n      app: worker\n  policyTypes:\n  - Egress\n  egress:\n  - to:\n    - podSelector:\n        matchLabels:\n          app: api\n    ports:\n    - protocol: TCP\n      port: 8080\n  - to:\n    - namespaceSelector:\n        matchLabels:\n          kubernetes.io/metadata.name: kube-system\n      podSelector:\n        matchLabels:\n          k8s-app: kube-dns\n    ports:\n    - protocol: UDP\n      port: 53\n    - protocol: TCP\n      port: 53\npolicyTypes must say Egress, or the policy only isolates ingress and changes nothing. In the DNS rule the namespaceSelector and podSelector sit in one list item (one dash), which means kube-dns Pods in kube-system. UDP must be spelled out because the protocol defaults to TCP."
+    },
+    {
+      "cmd": "k apply -f /opt/course/4/netpol.yaml\nk describe netpol worker-egress",
+      "explain": "Create it and read the Allowing egress traffic section: two rules, the second To line showing both NamespaceSelector and PodSelector together, and 53/UDP plus 53/TCP."
+    },
+    {
+      "cmd": "k exec worker -- nslookup api\nk exec worker -- wget -qO- -T 3 http://api/hostname\nk exec worker -- wget -qO- -T 3 http://metrics/hostname",
+      "explain": "Test from inside worker, because the policy applies to the Pod, not the node. nslookup proves DNS still works; the api call prints the api Pod name; the metrics call must time out after 3 seconds (name resolves, connection is dropped)."
+    },
+    {
+      "cmd": "printf 'api: REACHED\\nmetrics: BLOCKED\\n' > /opt/course/4/result.txt\ncat -A /opt/course/4/result.txt",
+      "explain": "Write the two requested lines only. cat -A shows the $ at each line end, proving there is no stray text or missing newline."
+    }
+  ],
+  "lessons": [
+    "policyTypes: [Egress] is what makes a policy restrict outgoing traffic; without it an egress list is ignored and the policy isolates ingress instead.",
+    "Every egress policy needs a DNS rule to kube-dns on UDP and TCP 53, or every call by Service name fails and looks like the policy blocked everything.",
+    "namespaceSelector and podSelector in one to item means AND; as two items they mean OR. Indentation decides which.",
+    "Select another Namespace with its automatic label kubernetes.io/metadata.name=<ns>, no need to label it yourself.",
+    "Policy ports are Pod ports: api is 8080 behind a Service on 80.",
+    "Prove with a positive and a negative test from inside the selected Pod; a failing positive test with no DNS rule is a DNS problem, not a routing one."
+  ],
+  "commonMistakes": [
+    "Omitting policyTypes: [Egress], so the policy is treated as an ingress policy and metrics stays reachable.",
+    "Forgetting the DNS rule: both wget calls fail with 'bad address' and the candidate rewrites the api rule instead of adding DNS.",
+    "Writing namespaceSelector and podSelector as two to items, which allows all of kube-system plus any kube-dns-labelled Pod in any namespace.",
+    "Using port 80 in the api rule because that is what the Service shows.",
+    "Listing only UDP 53 (or only TCP) for DNS; the task asks for both.",
+    "Creating the policy in default because the namespace was never set, then testing and seeing no change.",
+    "Running wget on the node, which is not selected by the policy, and recording a wrong REACHED for metrics."
+  ]
+}

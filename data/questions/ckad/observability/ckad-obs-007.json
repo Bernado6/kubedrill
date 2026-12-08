@@ -1,0 +1,110 @@
+{
+  "id": "ckad-obs-007",
+  "exam": "CKAD",
+  "domain": "Observability and Maintenance",
+  "topic": "exec readiness, httpGet startup and tcpSocket liveness; drain one Pod from the Service",
+  "set": 10,
+  "taskInSet": 2,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-obs",
+  "namespace": "fuji",
+  "tags": [
+    "probes",
+    "readinessProbe",
+    "startupProbe",
+    "livenessProbe",
+    "exec",
+    "tcpSocket",
+    "endpoints",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "liveness-vs-readiness-vs-startup",
+    "probe-timing-fields",
+    "readiness-controls-endpoints"
+  ],
+  "setup": "kubectl config use-context k8s-obs\nkubectl create ns fuji\nkubectl label ns fuji ckad=practice\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: catalog\n  namespace: fuji\n  labels:\n    app: catalog\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: catalog\n  template:\n    metadata:\n      labels:\n        app: catalog\n    spec:\n      containers:\n      - name: catalog\n        image: nginx:1.27-alpine\n        command: [\"sh\", \"-c\", \"touch /tmp/ready; exec nginx -g 'daemon off;'\"]\n        ports:\n        - containerPort: 80\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: catalog-svc\n  namespace: fuji\nspec:\n  selector:\n    app: catalog\n  ports:\n  - port: 80\n    targetPort: 80\nYAML\nkubectl -n fuji rollout status deploy catalog --timeout=180s\nclear && echo \"Task 2 ready. Start your timer.\"",
+  "situation": "Deployment catalog (2 Pods, nginx on port `80`) serves Service catalog-svc in Namespace fuji. Each container **creates the file /tmp/ready at start**. Operations want to take a single Pod out of the Service by deleting that file, without the Pod being restarted, and they want a slow-start guard and a TCP liveness check.",
+  "requirements": [
+    {
+      "title": "Readiness on the file",
+      "text": "Add a **readiness probe** to the container of Deployment catalog that runs the command `cat /tmp/ready`, with exactly `periodSeconds: 3` and `failureThreshold: 1`.",
+      "warn": "The file check **must be a readiness probe**, not a liveness probe: deleting the file must never restart the container."
+    },
+    {
+      "title": "Startup guard",
+      "text": "Add a **startup probe**: `httpGet` on path `/` port `80`, with exactly `periodSeconds: 5` and `failureThreshold: 12`."
+    },
+    {
+      "title": "TCP liveness",
+      "text": "Add a **liveness probe** of type `tcpSocket` on port `80`, with exactly `initialDelaySeconds: 10` and `periodSeconds: 20`."
+    },
+    {
+      "title": "Drain exactly one Pod",
+      "text": "After the rollout completes with 2/2 Ready, delete /tmp/ready inside **exactly one** Pod of the Deployment. Write that Pod's name, **the name only**, to /opt/course/7/drained.txt. When you finish, that Pod must be **Running with 0 restarts but not Ready**, Service catalog-svc must list **only the other Pod** as endpoint, and the Deployment must still have 2 Pods."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-obs", "kind": "value" },
+    { "label": "Namespace", "value": "fuji", "kind": "resource" },
+    { "label": "Deployment", "value": "catalog", "kind": "resource" },
+    { "label": "Service", "value": "catalog-svc", "kind": "resource" },
+    { "label": "Readiness file", "value": "/tmp/ready", "kind": "value" },
+    { "label": "Port", "value": "80", "kind": "value" },
+    { "label": "File", "value": "/opt/course/7/drained.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- readiness\"; kubectl -n fuji get deploy catalog -o jsonpath='{.spec.template.spec.containers[0].readinessProbe}{\"\\n\"}'\necho \"--- startup\"; kubectl -n fuji get deploy catalog -o jsonpath='{.spec.template.spec.containers[0].startupProbe}{\"\\n\"}'\necho \"--- liveness\"; kubectl -n fuji get deploy catalog -o jsonpath='{.spec.template.spec.containers[0].livenessProbe}{\"\\n\"}'\necho \"--- replicas\"; kubectl -n fuji get deploy catalog -o jsonpath='{.spec.replicas} {.status.replicas}{\"\\n\"}'\necho \"--- pods name phase ready restarts\"; kubectl -n fuji get pods -l app=catalog -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.status.phase}{\"\\t\"}{.status.conditions[?(@.type==\"Ready\")].status}{\"\\t\"}{.status.containerStatuses[0].restartCount}{\"\\n\"}{end}'\necho \"--- endpoints\"; kubectl -n fuji get ep catalog-svc -o jsonpath='ready={.subsets[*].addresses[*].targetRef.name} notready={.subsets[*].notReadyAddresses[*].targetRef.name}{\"\\n\"}'\necho \"--- drained.txt\"; cat -A /opt/course/7/drained.txt\necho \"--- drained pod live state\"; kubectl -n fuji get pod \"$(head -1 /opt/course/7/drained.txt)\" -o jsonpath='{.status.phase} ready={.status.conditions[?(@.type==\"Ready\")].status} restarts={.status.containerStatuses[0].restartCount}{\"\\n\"}'\necho \"--- file gone\"; kubectl -n fuji exec \"$(head -1 /opt/course/7/drained.txt)\" -- ls /tmp/ready 2>&1",
+  "passCriteria": [
+    "readiness: {\"exec\":{\"command\":[\"cat\",\"/tmp/ready\"]},\"failureThreshold\":1,\"periodSeconds\":3,\"successThreshold\":1,\"timeoutSeconds\":1}",
+    "startup: httpGet path / port 80, periodSeconds 5, failureThreshold 12",
+    "liveness: tcpSocket port 80, initialDelaySeconds 10, periodSeconds 20",
+    "replicas: 2 2",
+    "pods: two rows, both Running with 0 restarts, one True and one False",
+    "endpoints: ready=<other pod> notready=<drained pod>",
+    "drained.txt: one Pod name ending in $",
+    "drained pod live state: Running ready=False restarts=0",
+    "file gone: ls: /tmp/ready: No such file or directory"
+  ],
+  "method": "Three probes, three jobs: startup waits for a slow process before anything else is judged, readiness decides whether the Pod receives Service traffic, liveness decides whether the container is killed. A file check that should only pull a Pod out of rotation is therefore a readiness probe. Add all three in one edit of the Deployment template, let the rollout finish, then act on one Pod with k exec and verify Ready plus endpoints.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-obs\nk config set-context --current --namespace=fuji",
+      "explain": "Context and namespace first so the Deployment, the Pods and the Service are all found without -n."
+    },
+    {
+      "cmd": "k edit deploy catalog",
+      "explain": "One edit adds all three probes under the container, at the same level as image and ports:\n        readinessProbe:\n          exec:\n            command: [\"cat\", \"/tmp/ready\"]\n          periodSeconds: 3\n          failureThreshold: 1\n        startupProbe:\n          httpGet:\n            path: /\n            port: 80\n          periodSeconds: 5\n          failureThreshold: 12\n        livenessProbe:\n          tcpSocket:\n            port: 80\n          initialDelaySeconds: 10\n          periodSeconds: 20\nexec.command is a list, not a string. Save with :wq; the template change starts a rollout."
+    },
+    {
+      "cmd": "k rollout status deploy catalog\nk get pods -o wide",
+      "explain": "Wait for 2/2. The startup probe passes on the first try (nginx is up instantly), after which readiness and liveness start running. Both new Pods must be 1/1 with 0 restarts before you drain one."
+    },
+    {
+      "cmd": "P=$(k get pods -l app=catalog -o jsonpath='{.items[0].metadata.name}')\nk exec $P -- rm /tmp/ready\necho $P > /opt/course/7/drained.txt",
+      "explain": "Pick one Pod, delete the file inside it with k exec (not on the node: /tmp/ready lives in the container), and record the name only. The readiness probe fails on its next run (within 3 s, failureThreshold 1) and the Pod flips to 0/1."
+    },
+    {
+      "cmd": "k get pods\nk get ep catalog-svc",
+      "explain": "One Pod shows 0/1 READY, STATUS still Running and RESTARTS 0 because readiness never restarts anything. The endpoints list only the other Pod's IP; the drained Pod moved to NotReadyAddresses. Both Pods still exist, so the Deployment keeps 2 replicas."
+    }
+  ],
+  "lessons": [
+    "Readiness = traffic, liveness = restarts, startup = wait before judging. A drain/maintenance file is a readiness probe.",
+    "exec probes take a command list; a probe fails when the command exits non-zero (cat on a missing file).",
+    "A startup probe suspends liveness and readiness until it passes; the budget is failureThreshold times periodSeconds.",
+    "Act inside the container with k exec; the node's /tmp is not the Pod's /tmp.",
+    "k get ep shows the effect of readiness: not-Ready Pods leave the addresses list but the Pod and the Deployment are untouched."
+  ],
+  "commonMistakes": [
+    "Making the file check a liveness probe: the Pod restarts, the start command recreates /tmp/ready, and it never leaves the endpoints.",
+    "Writing command: cat /tmp/ready as a plain string instead of a YAML list.",
+    "Running rm /tmp/ready on the node instead of inside the Pod.",
+    "Deleting the Pod to 'drain' it: the ReplicaSet replaces it and the endpoints are back to two.",
+    "Editing in default because the namespace was never set.",
+    "Applying a saved get -o yaml copy and hitting a resourceVersion Conflict.",
+    "Writing pod/<name> or the full k get pods row into drained.txt."
+  ]
+}

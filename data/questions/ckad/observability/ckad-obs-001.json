@@ -1,0 +1,113 @@
+{
+  "id": "ckad-obs-001",
+  "exam": "CKAD",
+  "domain": "Observability and Maintenance",
+  "topic": "Liveness and readiness httpGet probes on a Deployment",
+  "set": 5,
+  "taskInSet": 1,
+  "weightPercent": 6,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-obs",
+  "namespace": "everest",
+  "tags": [
+    "probes",
+    "livenessProbe",
+    "readinessProbe",
+    "httpGet",
+    "deployment",
+    "edit",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "liveness-vs-readiness-vs-startup",
+    "probe-timing-fields",
+    "service-port-vs-targetport-vs-containerport"
+  ],
+  "setup": "kubectl config use-context k8s-obs\nkubectl create ns everest\nkubectl label ns everest ckad=practice\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: gateway\n  namespace: everest\n  labels:\n    app: gateway\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: gateway\n  template:\n    metadata:\n      labels:\n        app: gateway\n    spec:\n      containers:\n      - name: gateway\n        image: registry.k8s.io/e2e-test-images/agnhost:2.47\n        args: [\"netexec\", \"--http-port=8080\"]\n        ports:\n        - containerPort: 8080\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: gateway-svc\n  namespace: everest\nspec:\n  selector:\n    app: gateway\n  ports:\n  - port: 80\n    targetPort: 8080\nYAML\nkubectl -n everest rollout status deploy gateway --timeout=180s\nclear && echo \"Task 1 ready. Start your timer.\"",
+  "situation": "Deployment gateway runs 2 Pods in Namespace everest behind Service gateway-svc. The app answers `200 OK` on `/healthz`, but the Deployment has **no health checks**, so a hung Pod keeps receiving traffic and is never restarted.",
+  "requirements": [
+    {
+      "title": "Add a liveness probe",
+      "text": "Add a **liveness probe** to the container of Deployment gateway: `httpGet` on path `/healthz` on **the port the container listens on**, with exactly `initialDelaySeconds: 5`, `periodSeconds: 10`, `timeoutSeconds: 2` and `failureThreshold: 3`.",
+      "warn": "**Do not change** the image, the args, the replica count or Service gateway-svc."
+    },
+    {
+      "title": "Add a readiness probe",
+      "text": "Add a **readiness probe** to the same container: `httpGet` on path `/healthz` on the same port, with exactly `initialDelaySeconds: 3` and `periodSeconds: 5`."
+    },
+    {
+      "title": "Rollout must complete",
+      "text": "After your change the Deployment must show **2/2 Ready** Pods with **0 restarts** on each, and Service gateway-svc must list **both** Pods as endpoints."
+    },
+    {
+      "title": "Record the Ready Pods",
+      "text": "Write the names of the Ready Pods of Deployment gateway, **the Pod names only**, one per line, to /opt/course/1/ready-pods.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-obs", "kind": "value" },
+    { "label": "Namespace", "value": "everest", "kind": "resource" },
+    { "label": "Deployment", "value": "gateway", "kind": "resource" },
+    { "label": "Service", "value": "gateway-svc", "kind": "resource" },
+    { "label": "Probe path", "value": "/healthz", "kind": "value" },
+    { "label": "Container port", "value": "8080", "kind": "value" },
+    { "label": "File", "value": "/opt/course/1/ready-pods.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- liveness\"; kubectl -n everest get deploy gateway -o jsonpath='{.spec.template.spec.containers[0].livenessProbe}{\"\\n\"}'\necho \"--- readiness\"; kubectl -n everest get deploy gateway -o jsonpath='{.spec.template.spec.containers[0].readinessProbe}{\"\\n\"}'\necho \"--- image args replicas\"; kubectl -n everest get deploy gateway -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].args} {.spec.replicas}{\"\\n\"}'\necho \"--- deployment status\"; kubectl -n everest get deploy gateway -o jsonpath='ready={.status.readyReplicas} available={.status.availableReplicas}{\"\\n\"}'\necho \"--- pods name ready restarts\"; kubectl -n everest get pods -l app=gateway -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.status.conditions[?(@.type==\"Ready\")].status}{\"\\t\"}{.status.containerStatuses[0].restartCount}{\"\\n\"}{end}'\necho \"--- endpoints\"; kubectl -n everest get ep gateway-svc\necho \"--- service untouched\"; kubectl -n everest get svc gateway-svc -o jsonpath='{.spec.ports[0].port} {.spec.ports[0].targetPort}{\"\\n\"}'\necho \"--- ready-pods.txt\"; cat -A /opt/course/1/ready-pods.txt\necho \"--- file matches live pods\"; diff <(sort /opt/course/1/ready-pods.txt) <(kubectl -n everest get pods -l app=gateway -o jsonpath='{range .items[*]}{.metadata.name}{\"\\n\"}{end}' | sort) && echo MATCH",
+  "passCriteria": [
+    "liveness: {\"failureThreshold\":3,\"httpGet\":{\"path\":\"/healthz\",\"port\":8080,\"scheme\":\"HTTP\"},\"initialDelaySeconds\":5,\"periodSeconds\":10,\"successThreshold\":1,\"timeoutSeconds\":2}",
+    "readiness: httpGet path /healthz port 8080, initialDelaySeconds 3, periodSeconds 5 (other fields at defaults)",
+    "image args replicas: registry.k8s.io/e2e-test-images/agnhost:2.47 [\"netexec\",\"--http-port=8080\"] 2",
+    "deployment status: ready=2 available=2",
+    "pods name ready restarts: two rows, each <name> True 0",
+    "endpoints: two IP:8080 entries",
+    "service untouched: 80 8080",
+    "ready-pods.txt: two lines, each a Pod name ending in $ (no pod/ prefix, no header)",
+    "file matches live pods: MATCH"
+  ],
+  "method": "Probes live inside the container spec, so change the Deployment template and let the rollout replace the Pods. The probe port is the port the process listens on inside the container, never the Service port. Set exactly the fields the task names, check the rollout, then verify from the Pod side (Ready, restarts) and the Service side (endpoints).",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-obs\nk config set-context --current --namespace=everest",
+      "explain": "Switch to the task context and make everest the default namespace so every following command lands in the right place."
+    },
+    {
+      "cmd": "k get deploy gateway -o jsonpath='{.spec.template.spec.containers[0].ports}{\"\\n\"}'\nk get svc gateway-svc",
+      "explain": "Read the container port (8080) and compare it with the Service port (80). The probe runs from the kubelet straight against the container, so it must target 8080. Using 80 would make every probe fail and the Pods restart forever."
+    },
+    {
+      "cmd": "k edit deploy gateway",
+      "explain": "Edit the live Deployment instead of applying a stale get -o yaml copy, which would hit a resourceVersion conflict. Under the container add:\n        livenessProbe:\n          httpGet:\n            path: /healthz\n            port: 8080\n          initialDelaySeconds: 5\n          periodSeconds: 10\n          timeoutSeconds: 2\n          failureThreshold: 3\n        readinessProbe:\n          httpGet:\n            path: /healthz\n            port: 8080\n          initialDelaySeconds: 3\n          periodSeconds: 5\nSave with :wq. Changing the template triggers a rolling update."
+    },
+    {
+      "cmd": "k rollout status deploy gateway\nk get pods",
+      "explain": "Wait until both new Pods are Ready. If they restart or stay 0/1, the probe hits the wrong port or path: check with k describe pod and read the Liveness/Readiness probe failed events."
+    },
+    {
+      "cmd": "k get ep gateway-svc",
+      "explain": "Two IP:8080 entries prove the readiness probe passes on both Pods; a Pod failing readiness is removed from the endpoints even though it stays Running."
+    },
+    {
+      "cmd": "k get pods -l app=gateway -o jsonpath='{range .items[*]}{.metadata.name}{\"\\n\"}{end}' > /opt/course/1/ready-pods.txt\ncat /opt/course/1/ready-pods.txt",
+      "explain": "jsonpath range prints one name per line and nothing else, which is the shape asked for. k get pods -o name would prefix every line with pod/, and plain k get pods would add a header and columns."
+    }
+  ],
+  "lessons": [
+    "Probe port is the containerPort, not the Service port: the kubelet probes the container directly.",
+    "Liveness failing restarts the container; readiness failing only removes the Pod from endpoints.",
+    "Probe fields go under the container, next to image and ports; k edit deploy and the rollout does the rest.",
+    "Verify both sides: Pods Ready with 0 restarts, and the Service endpoints list every Pod.",
+    "'Names only, one per line' is jsonpath range with {\"\\n\"}, not -o name and not the default table."
+  ],
+  "commonMistakes": [
+    "Probing port 80 (the Service port) so the Pods restart in a loop.",
+    "Editing the Deployment in default because the namespace was never set.",
+    "Applying a saved get -o yaml copy and getting a resourceVersion Conflict, then deleting and recreating.",
+    "Mistyping a field name (initialDelaySecond, periodSecond): the edit is rejected with an unknown field error.",
+    "Writing pod/<name> lines or the whole k get pods table into ready-pods.txt.",
+    "Indenting the probe at the wrong level (under ports instead of under the container) so the edit fails validation.",
+    "Not waiting for the rollout and reading the old Pods, which have no probes."
+  ]
+}

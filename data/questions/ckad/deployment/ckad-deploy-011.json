@@ -1,0 +1,127 @@
+{
+  "id": "ckad-deploy-011",
+  "exam": "CKAD",
+  "domain": "Deployment",
+  "topic": "Helm repository workflow: add, search, install a pinned version, upgrade",
+  "set": 14,
+  "taskInSet": 1,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-deploy",
+  "namespace": "congo",
+  "tags": [
+    "helm",
+    "helm-repo",
+    "helm-search",
+    "helm-install",
+    "helm-upgrade",
+    "chart-version",
+    "reuse-values",
+    "output-file"
+  ],
+  "requires": { "tools": ["helm"] },
+  "concepts": [
+    "helm-repositories-and-chart-versions",
+    "helm-releases-and-revisions",
+    "helm-values-precedence",
+    "helm-release-namespace"
+  ],
+  "setup": "kubectl config use-context k8s-deploy\nkubectl create ns congo 2>/dev/null\nkubectl label ns congo ckad=practice --overwrite\nhelm uninstall frontend -n congo 2>/dev/null\nhelm uninstall frontend -n app-deploy 2>/dev/null\nhelm repo remove podinfo 2>/dev/null\nrm -f /opt/course/11/versions.txt /opt/course/11/chart.txt /opt/course/11/revision.txt\nclear && echo \"Set 14 Task 1 ready. Start your timer.\"",
+  "situation": "The team wants the public **podinfo** chart deployed into Namespace congo from its Helm repository. They first need the chart version that their last audit approved (`6.7.0`), and then the newest version, without losing the replica setting in between. The host has internet access.",
+  "requirements": [
+    {
+      "title": "Add the repository and list versions",
+      "text": "Add the Helm repository named podinfo with URL `https://stefanprodan.github.io/podinfo` and update it. Then write the **complete output** of `helm search repo podinfo/podinfo --versions | head -5` (header line included) to the file /opt/course/11/versions.txt."
+    },
+    {
+      "title": "Install a pinned chart version",
+      "text": "Install chart `podinfo/podinfo` as a release named frontend in Namespace congo, using **chart version** `6.7.0` exactly, with the chart value `replicaCount` set to `2` on the command line. Wait until **both Pods** of the release are Running and Ready.",
+      "warn": "The release **must live in Namespace congo**, not in the context's default namespace."
+    },
+    {
+      "title": "Upgrade to the newest version, keep the replicas",
+      "text": "Upgrade release frontend to the **newest chart version** available in the repository. After the upgrade the release **must still run 2 replicas**, and `helm history` must show **exactly 2 revisions**.",
+      "warn": "**Do not** uninstall and reinstall the release."
+    },
+    {
+      "title": "Record chart and revision",
+      "text": "Write the value of the **CHART** column of `helm ls -n congo` for release frontend (chart name and version joined, for example `podinfo-1.2.3`) to /opt/course/11/chart.txt, and the **current revision number** of the release, the **number only**, to /opt/course/11/revision.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-deploy", "kind": "value" },
+    { "label": "Namespace", "value": "congo", "kind": "resource" },
+    { "label": "Repo name", "value": "podinfo", "kind": "resource" },
+    { "label": "Repo URL", "value": "https://stefanprodan.github.io/podinfo", "kind": "value" },
+    { "label": "Chart", "value": "podinfo/podinfo", "kind": "value" },
+    { "label": "Pinned chart version", "value": "6.7.0", "kind": "value" },
+    { "label": "Release", "value": "frontend", "kind": "resource" },
+    { "label": "Value", "value": "replicaCount=2", "kind": "value" },
+    { "label": "Deployment (rendered)", "value": "frontend-podinfo", "kind": "resource" },
+    { "label": "File 1", "value": "/opt/course/11/versions.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/11/chart.txt", "kind": "path" },
+    { "label": "File 3", "value": "/opt/course/11/revision.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- repo list\"; helm repo list 2>&1 | grep -i podinfo\necho \"--- newest chart version in repo\"; helm search repo podinfo/podinfo --no-headers 2>/dev/null | awk '{print $2}'\necho \"--- releases everywhere (name ns revision chart)\"; helm ls -A --no-headers | awk '{print $1, $2, $3, $9}'\necho \"--- history\"; helm history frontend -n congo\necho \"--- user values\"; helm get values frontend -n congo\necho \"--- deployment replicas ready image\"; kubectl -n congo get deploy frontend-podinfo -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.spec.template.spec.containers[0].image}{\"\\n\"}'\necho \"--- versions.txt\"; cat /opt/course/11/versions.txt\necho \"--- chart.txt\"; cat -A /opt/course/11/chart.txt\necho \"--- revision.txt\"; cat -A /opt/course/11/revision.txt",
+  "passCriteria": [
+    "context: k8s-deploy",
+    "repo list: one row podinfo with URL https://stefanprodan.github.io/podinfo",
+    "newest chart version in repo: one version string, e.g. 6.17.0 (call it NEWEST below)",
+    "releases everywhere: frontend congo 2 podinfo-NEWEST; no frontend row in app-deploy or default",
+    "history: revision 1 Install complete with CHART podinfo-6.7.0, revision 2 Upgrade complete with CHART podinfo-NEWEST, nothing else",
+    "user values: replicaCount: 2 (if it prints only USER-SUPPLIED VALUES: null, the upgrade dropped the value)",
+    "deployment: 2 2 ghcr.io/stefanprodan/podinfo:NEWEST",
+    "versions.txt: header line NAME CHART VERSION APP VERSION DESCRIPTION followed by 4 podinfo/podinfo rows, newest first, the first row's CHART VERSION equal to NEWEST",
+    "chart.txt: podinfo-NEWEST$ (one line, matching the CHART column)",
+    "revision.txt: 2$"
+  ],
+  "method": "A chart repository is a remote index that helm caches locally: helm repo add registers it, helm repo update refreshes the cache, and helm search repo reads the cache (only the newest version per chart unless --versions is given). helm install and helm upgrade pick the newest cached version unless --version <chart version> pins one; the chart version is the CHART VERSION column, not APP VERSION. Helm reads the namespace from the kubeconfig unless -n is given, so set the context namespace first. An upgrade starts again from chart defaults, so earlier --set values survive only with --reuse-values or by repeating them.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-deploy\nk config set-context --current --namespace=congo",
+      "explain": "Switch to the task context and make congo the default namespace. Helm reads the namespace from the kubeconfig, so from now on a forgotten -n no longer sends the release into app-deploy. Keep passing -n congo anyway: it is cheap insurance."
+    },
+    {
+      "cmd": "helm repo add podinfo https://stefanprodan.github.io/podinfo\nhelm repo update\nhelm search repo podinfo/podinfo --versions | head -5 | tee /opt/course/11/versions.txt",
+      "explain": "repo add registers the index under the local name podinfo; repo update downloads the index so the cache knows every version. search repo with --versions lists all versions newest first (without the flag it prints only the newest). tee writes the exact 5 lines (header plus 4 rows) to the file and shows them, so you can read the newest CHART VERSION in the first row and confirm 6.7.0 exists further down."
+    },
+    {
+      "cmd": "helm install frontend podinfo/podinfo -n congo --version 6.7.0 --set replicaCount=2\nk get deploy\nk rollout status deploy frontend-podinfo",
+      "explain": "helm install <release> <repo>/<chart> renders the chart as revision 1. --version takes the chart version (6.7.0 from the CHART VERSION column), never the app version. --set replicaCount=2 overrides the chart default of 1. The rendered Deployment is called frontend-podinfo (release name plus chart name), which k get deploy reveals; rollout status blocks until both Pods are Ready."
+    },
+    {
+      "cmd": "helm ls -n congo",
+      "explain": "Confirm REVISION 1, STATUS deployed and CHART podinfo-6.7.0 before touching anything else. If this prints nothing, the release went to another namespace: check helm ls -A, uninstall it there and reinstall with -n congo."
+    },
+    {
+      "cmd": "helm upgrade frontend podinfo/podinfo -n congo --reuse-values\nk rollout status deploy frontend-podinfo\nhelm get values frontend -n congo",
+      "explain": "Without --version, upgrade uses the newest version in the local cache, which repo update just refreshed. The trap is value loss: an upgrade starts from the new chart's defaults, so replicaCount would silently fall back to 1 unless you add --reuse-values (or repeat --set replicaCount=2). helm get values prints the user-supplied values and must show replicaCount: 2."
+    },
+    {
+      "cmd": "helm history frontend -n congo\nhelm ls -n congo",
+      "explain": "History must show exactly two revisions: 1 Install complete and 2 Upgrade complete, each with its chart version. helm ls shows the CHART column (podinfo-<newest>) and REVISION 2 that the files need."
+    },
+    {
+      "cmd": "helm ls -n congo -o yaml | yq '.[0].chart' > /opt/course/11/chart.txt\nhelm ls -n congo -o yaml | yq '.[0].revision' > /opt/course/11/revision.txt\ncat -A /opt/course/11/chart.txt /opt/course/11/revision.txt",
+      "explain": "-o yaml gives the release list as structured data, and yq pulls one field cleanly, so the files hold exactly podinfo-<newest> and 2 with one trailing newline each. The awk alternative is helm ls -n congo --no-headers | awk '{print $9}': CHART is field 9, not 6, because the UPDATED column is four space-separated words (date, time, offset, UTC). cat -A proves there is no stray text."
+    }
+  ],
+  "lessons": [
+    "helm repo add then helm repo update: the search cache and install both read from the local index, and a stale cache hides new versions.",
+    "helm search repo shows only the newest version per chart; add --versions to see them all, newest first.",
+    "--version on install and upgrade is the chart version (CHART VERSION column); APP VERSION is the software inside and is not accepted there.",
+    "Helm takes the namespace from the kubeconfig context unless -n is given; set-context first, and still pass -n on every helm command.",
+    "helm upgrade restarts from chart defaults: add --reuse-values or repeat every --set you still need, then prove it with helm get values.",
+    "Extract one field from helm ls with -o yaml | yq '.[0].field' rather than counting columns; if you must use awk, CHART is $9 because UPDATED spans four fields."
+  ],
+  "commonMistakes": [
+    "Running helm install without -n congo and without set-context, so the release lands in app-deploy (the context's default namespace) and helm ls -n congo shows nothing.",
+    "Passing --version 6.7.0 to the wrong thing, or guessing the app version instead of the chart version, and getting 'chart version not found'.",
+    "Writing versions.txt from helm search repo podinfo/podinfo without --versions, which gives one row instead of the five lines requested.",
+    "Upgrading with plain helm upgrade frontend podinfo/podinfo, which resets replicaCount to the chart default 1 (one-sided check: looking at helm ls and never at k get deploy or helm get values).",
+    "Uninstalling and reinstalling to fix the namespace or the value, which restarts the history at revision 1.",
+    "Writing the whole helm ls row, or only the version number, to chart.txt instead of the CHART column value podinfo-<version>.",
+    "Quoting slips such as --set replicaCount='2 (unclosed quote, shell waits with >) or export do= '…' with a space, which breaks $do for the rest of the task."
+  ]
+}

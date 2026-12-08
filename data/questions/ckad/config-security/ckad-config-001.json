@@ -1,0 +1,140 @@
+{
+  "id": "ckad-config-001",
+  "exam": "CKAD",
+  "domain": "Configuration and Security",
+  "topic": "ConfigMap values as environment variables and as a single mounted file",
+  "set": 2,
+  "taskInSet": 1,
+  "weightPercent": 6,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-config",
+  "namespace": "neon",
+  "tags": [
+    "configmap",
+    "env",
+    "envFrom",
+    "valueFrom",
+    "from-env-file",
+    "set-env",
+    "volume",
+    "items",
+    "printenv",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "configmap-from-file-vs-from-env-file",
+    "env-valuefrom-vs-envfrom",
+    "configmap-volume-items-and-path",
+    "template-change-triggers-rollout"
+  ],
+  "setup": "kubectl config use-context k8s-config\nkubectl create ns neon 2>/dev/null\nkubectl label ns neon ckad=practice --overwrite\nkubectl -n neon delete cm app-props app-flags --ignore-not-found\nkubectl -n neon delete deploy web --ignore-not-found\nmkdir -p /opt/course/1\nrm -f /opt/course/1/env.txt\nprintf 'color=blue\\nmode=fast\\nretries=3\\n' > /opt/course/1/app.properties\nkubectl -n neon create deploy web --image=nginx:1.27-alpine --replicas=1\nkubectl -n neon rollout status deploy web --timeout=180s\nclear && echo \"Set 2 Task 1 ready. Start your timer.\"",
+  "situation": "The team in Namespace neon keeps its settings in the properties file /opt/course/1/app.properties and a few feature flags. Deployment web runs **one nginx Pod** and currently gets **no configuration at all**: some values must arrive as environment variables, one as a file.",
+  "requirements": [
+    {
+      "title": "Create two ConfigMaps",
+      "text": "Create ConfigMap app-props from the file /opt/course/1/app.properties so that **each line becomes its own key** (`color`, `mode`, `retries`). Create ConfigMap app-flags from the literals `LOG_LEVEL=debug` and `REGION=eu-west`."
+    },
+    {
+      "title": "Wire them into the environment",
+      "text": "Deployment web must expose the key `color` of app-props as the environment variable `APP_COLOR` (using `valueFrom`), and **every key** of app-flags via `envFrom` with the prefix `FLAG_`.",
+      "warn": "**Do not change** the image or the replica count of web."
+    },
+    {
+      "title": "Mount one key as a file",
+      "text": "Mount ConfigMap app-props as a volume at `/etc/app` in the web container so that **only** the key `mode` appears there, as the file `/etc/app/mode.conf`.",
+      "warn": "`/etc/app` **must not** contain files named `color`, `mode` or `retries`."
+    },
+    {
+      "title": "Record the result",
+      "text": "Write the output of `kubectl exec deploy/web -- printenv APP_COLOR FLAG_REGION` to the file /opt/course/1/env.txt. The file must contain exactly **two lines**: `blue` then `eu-west`."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-config", "kind": "value" },
+    { "label": "Namespace", "value": "neon", "kind": "resource" },
+    { "label": "Deployment", "value": "web", "kind": "resource" },
+    { "label": "ConfigMap 1", "value": "app-props", "kind": "resource" },
+    { "label": "ConfigMap 2", "value": "app-flags", "kind": "resource" },
+    { "label": "Source file", "value": "/opt/course/1/app.properties", "kind": "path" },
+    { "label": "Literal 1", "value": "LOG_LEVEL=debug", "kind": "value" },
+    { "label": "Literal 2", "value": "REGION=eu-west", "kind": "value" },
+    { "label": "Env var", "value": "APP_COLOR", "kind": "value" },
+    { "label": "Prefix", "value": "FLAG_", "kind": "value" },
+    { "label": "Mount path", "value": "/etc/app", "kind": "value" },
+    { "label": "File in Pod", "value": "/etc/app/mode.conf", "kind": "value" },
+    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Answer file", "value": "/opt/course/1/env.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- app-props data\"; kubectl -n neon get cm app-props -o jsonpath='{.data}{\"\\n\"}'\necho \"--- app-flags data\"; kubectl -n neon get cm app-flags -o jsonpath='{.data}{\"\\n\"}'\necho \"--- env\"; kubectl -n neon get deploy web -o jsonpath='{.spec.template.spec.containers[0].env}{\"\\n\"}'\necho \"--- envFrom\"; kubectl -n neon get deploy web -o jsonpath='{.spec.template.spec.containers[0].envFrom}{\"\\n\"}'\necho \"--- volumes\"; kubectl -n neon get deploy web -o jsonpath='{.spec.template.spec.volumes}{\"\\n\"}'\necho \"--- volumeMounts\"; kubectl -n neon get deploy web -o jsonpath='{.spec.template.spec.containers[0].volumeMounts}{\"\\n\"}'\necho \"--- replicas image ready\"; kubectl -n neon get deploy web -o jsonpath='{.spec.replicas} {.spec.template.spec.containers[0].image} {.status.readyReplicas}{\"\\n\"}'\necho \"--- printenv live\"; kubectl -n neon exec deploy/web -- printenv APP_COLOR FLAG_REGION\necho \"--- ls /etc/app in pod\"; kubectl -n neon exec deploy/web -- ls /etc/app\necho \"--- mode.conf live\"; kubectl -n neon exec deploy/web -- cat /etc/app/mode.conf; echo\necho \"--- env.txt\"; cat -A /opt/course/1/env.txt",
+  "passCriteria": [
+    "app-props data: {\"color\":\"blue\",\"mode\":\"fast\",\"retries\":\"3\"} (three keys, not one key called app.properties)",
+    "app-flags data: {\"LOG_LEVEL\":\"debug\",\"REGION\":\"eu-west\"}",
+    "env: [{\"name\":\"APP_COLOR\",\"valueFrom\":{\"configMapKeyRef\":{\"key\":\"color\",\"name\":\"app-props\"}}}]",
+    "envFrom: [{\"configMapRef\":{\"name\":\"app-flags\"},\"prefix\":\"FLAG_\"}]",
+    "volumes: one entry with \"configMap\":{\"defaultMode\":420,\"items\":[{\"key\":\"mode\",\"path\":\"mode.conf\"}],\"name\":\"app-props\"} (the volume name is free)",
+    "volumeMounts: one entry with \"mountPath\":\"/etc/app\" and the same volume name",
+    "replicas image ready: 1 nginx:1.27-alpine 1",
+    "printenv live: blue then eu-west",
+    "ls /etc/app in pod: mode.conf and nothing else",
+    "mode.conf live: fast",
+    "env.txt: blue$ then eu-west$ and nothing else"
+  ],
+  "method": "Decide first how each ConfigMap must look inside the cluster, because the create flag chooses the key shape: --from-env-file splits key=value lines into keys, --from-file makes one key named after the file. Then decide per value how it reaches the container: env name equals the key (envFrom, optionally with a prefix), env name differs from the key (env with valueFrom), or a file (a configMap volume, narrowed with items so only chosen keys appear, each under its own path). envFrom is a one-liner with k set env; the valueFrom block and the volume both need the template, so k edit once, add both, and let one rollout replace the Pod. Only then exec into the new Pod and capture the output.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-config\nk config set-context --current --namespace=neon",
+      "explain": "Switch to the task context and make neon the default namespace, so the ConfigMaps land next to the Deployment and not in default."
+    },
+    {
+      "cmd": "cat /opt/course/1/app.properties\nk create cm app-props --from-env-file=/opt/course/1/app.properties\nk get cm app-props -o jsonpath='{.data}{\"\\n\"}'",
+      "explain": "Look at the file first: it is key=value lines. --from-env-file turns each line into its own key (color, mode, retries). --from-file would create a single key app.properties holding the whole text, and the keys color and mode would not exist for valueFrom or items. The jsonpath read-back confirms three keys."
+    },
+    {
+      "cmd": "k create cm app-flags --from-literal=LOG_LEVEL=debug --from-literal=REGION=eu-west",
+      "explain": "One --from-literal per key. The key names are the exact strings that envFrom will export, so case matters."
+    },
+    {
+      "cmd": "k set env deploy/web --from=configmap/app-flags --prefix=FLAG_",
+      "explain": "Without --keys, k set env --from adds an envFrom entry with configMapRef app-flags and the prefix, exactly what the task asks for. It edits the Pod template server-side, so a new rollout starts; the Pod will have FLAG_LOG_LEVEL and FLAG_REGION."
+    },
+    {
+      "cmd": "k edit deploy web",
+      "explain": "Two things need the template, so do them in one edit. APP_COLOR has a different name from its key color, so envFrom cannot do it and k set env has no flag for a renamed key. Under the container (next to envFrom), add:\n        env:\n        - name: APP_COLOR\n          valueFrom:\n            configMapKeyRef:\n              name: app-props\n              key: color\n        volumeMounts:\n        - name: props\n          mountPath: /etc/app\nand under spec.template.spec (same level as containers):\n      volumes:\n      - name: props\n        configMap:\n          name: app-props\n          items:\n          - key: mode\n            path: mode.conf\nitems restricts the volume to the key mode and path names the file; without items all three keys would appear as files color, mode, retries. mountPath is the directory, path is the file inside it. Then :wq. k edit works on the live object, so there is no resourceVersion conflict and no delete/recreate."
+    },
+    {
+      "cmd": "k rollout status deploy web\nk get pods",
+      "explain": "Wait for the new ReplicaSet to be ready. Env vars and mounts are fixed at container start: the old Pod never gets them, and k exec deploy/web could pick the old Pod if the rollout is still in progress."
+    },
+    {
+      "cmd": "k exec deploy/web -- ls /etc/app\nk exec deploy/web -- cat /etc/app/mode.conf; echo",
+      "explain": "Prove the mount from inside the Pod: ls must show only mode.conf and cat must print fast. If ls shows color, mode and retries the items block is missing; if it shows a file called mode the path was forgotten."
+    },
+    {
+      "cmd": "k exec deploy/web -- printenv APP_COLOR FLAG_REGION > /opt/course/1/env.txt\ncat -A /opt/course/1/env.txt",
+      "explain": "printenv with several names prints one value per line in the given order. The > is read by the node shell, so the file lands on the node. cat -A must show blue$ and eu-west$ only; an extra line or a missing variable means the template is wrong, not the file."
+    }
+  ],
+  "lessons": [
+    "--from-env-file splits key=value lines into keys; --from-file makes one key named after the file. Check with k get cm -o jsonpath='{.data}' before wiring anything.",
+    "Env name equals key: envFrom (k set env --from=configmap/<name> --prefix=X_). Env name differs from key: env with valueFrom.configMapKeyRef, added with k edit.",
+    "ConfigMap volume: items with key and path mounts chosen keys under chosen file names; no items means every key becomes a file in mountPath.",
+    "Group template changes into one k edit (env block, volume, volumeMount) so there is one rollout, not three.",
+    "Each template change is a rollout; wait with k rollout status before k exec, or you read the old Pod.",
+    "k exec deploy/<name> picks one Pod of the Deployment, fine for a single replica once the rollout is done.",
+    "Capture command output with > on the node and verify with cat -A so the line shape is exactly what was asked."
+  ],
+  "commonMistakes": [
+    "Creating the ConfigMaps in default because the namespace was never set, so the Pod fails with CreateContainerConfigError: configmap not found.",
+    "Using --from-file and getting one key app.properties, so configMapKeyRef key color and items key mode are rejected.",
+    "Naming the env var color (the key) instead of APP_COLOR, or using k set env --keys=color which also keeps the key name.",
+    "Forgetting the prefix, so the Pod has REGION instead of FLAG_REGION and printenv prints one line.",
+    "Mounting the ConfigMap without items, so /etc/app shows color, mode and retries and mode.conf does not exist.",
+    "Writing the file name under key instead of path, or putting the volume under the container instead of at spec.template.spec level, so the edit is rejected.",
+    "Applying a saved get -o yaml of the Deployment after a k set env changed it (resourceVersion Conflict), then deleting and recreating the Deployment.",
+    "Running k exec before the rollout finished and capturing empty output from the old Pod.",
+    "Writing the values by hand (blue, eu-west) instead of redirecting the printenv output, or redirecting into the file while the exec fails and leaving an empty file.",
+    "A vim slip such as wq! without the colon, leaving the editor with an unsaved template."
+  ]
+}

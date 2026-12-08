@@ -1,0 +1,128 @@
+{
+  "id": "ckad-net-013",
+  "exam": "CKAD",
+  "domain": "Services and Networking",
+  "topic": "Service in the wrong namespace and cross-namespace DNS",
+  "set": 11,
+  "taskInSet": 3,
+  "weightPercent": 6,
+  "capMinutes": 8,
+  "kind": "investigate",
+  "context": "k8s-net",
+  "namespace": "triton",
+  "tags": [
+    "service",
+    "namespace",
+    "dns",
+    "fqdn",
+    "nslookup",
+    "endpoints",
+    "wget",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "service-selects-pods-in-its-own-namespace-only",
+    "cluster-dns-short-names-vs-fqdn",
+    "cluster-dns-resolves-only-inside-pods"
+  ],
+  "setup": "kubectl config use-context k8s-net\nkubectl create ns triton 2>/dev/null\nkubectl label ns triton ckad=practice --overwrite\nkubectl create ns triton-svc 2>/dev/null\nkubectl label ns triton-svc ckad=practice --overwrite\nkubectl -n triton delete svc orders --ignore-not-found\nkubectl -n triton delete pod shopper --ignore-not-found --force --grace-period=0\nrm -f /opt/course/13/cause.txt /opt/course/13/fqdn.txt\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: orders\n  namespace: triton\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: orders\n  template:\n    metadata:\n      labels:\n        app: orders\n    spec:\n      containers:\n      - name: web\n        image: nginx:1.27-alpine\n        ports:\n        - containerPort: 80\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: orders\n  namespace: triton-svc\nspec:\n  selector:\n    app: orders\n  ports:\n  - port: 80\n    targetPort: 80\n---\napiVersion: v1\nkind: Pod\nmetadata:\n  name: shopper\n  namespace: triton\n  labels:\n    app: shopper\nspec:\n  containers:\n  - name: shopper\n    image: busybox:1.36\n    command: [\"sh\", \"-c\", \"while true; do sleep 3600; done\"]\nYAML\nkubectl -n triton rollout status deploy orders --timeout=180s\nkubectl -n triton wait pod shopper --for=condition=Ready --timeout=120s\nclear && echo \"Set 11 Task 3 ready. Start your timer.\"",
+  "situation": "Deployment orders runs **2 nginx Pods** in Namespace triton and a colleague says they \"created the Service orders for it\". Yet from Pod shopper in triton, `wget -qO- http://orders` **fails**.",
+  "requirements": [
+    {
+      "title": "Find the cause",
+      "text": "Find out why `wget -qO- http://orders` from Pod shopper fails. Write **one line** in the form `service-namespace=<ns> pods-namespace=<ns>` to the file /opt/course/13/cause.txt, naming the Namespace where the existing Service orders lives and the Namespace where the orders Pods run."
+    },
+    {
+      "title": "Make the short name work",
+      "text": "Create a Service named orders in Namespace triton of type `ClusterIP` on port `80` so that `wget -qO- http://orders` run **inside Pod shopper** returns the nginx welcome page.",
+      "warn": "**Do not delete or modify** the existing Service orders in Namespace triton-svc, and **do not change** Deployment orders."
+    },
+    {
+      "title": "Reach the old Service by FQDN",
+      "text": "Write the **fully qualified DNS name** that reaches the Service orders in Namespace triton-svc from Pod shopper to the file /opt/course/13/fqdn.txt, as **one line**, and prove it resolves with `nslookup` run **inside Pod shopper**."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-net", "kind": "value" },
+    { "label": "Namespace (Pods)", "value": "triton", "kind": "resource" },
+    { "label": "Namespace (old Service)", "value": "triton-svc", "kind": "resource" },
+    { "label": "Deployment", "value": "orders", "kind": "resource" },
+    { "label": "Service", "value": "orders", "kind": "resource" },
+    { "label": "Pod label", "value": "app=orders", "kind": "value" },
+    { "label": "Service port", "value": "80", "kind": "value" },
+    { "label": "Client Pod", "value": "shopper", "kind": "resource" },
+    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Client image", "value": "busybox:1.36", "kind": "value" },
+    { "label": "Cause line", "value": "service-namespace=triton-svc pods-namespace=triton", "kind": "value" },
+    { "label": "FQDN", "value": "orders.triton-svc.svc.cluster.local", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/13/cause.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/13/fqdn.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- orders services in all namespaces\"; kubectl get svc -A --field-selector metadata.name=orders\necho \"--- new service\"; kubectl -n triton get svc orders -o jsonpath='{.spec.type} {.spec.ports[0].port} {.spec.ports[0].targetPort} {.spec.selector}{\"\\n\"}'\necho \"--- new endpoints\"; kubectl -n triton get ep orders\necho \"--- old service kept\"; kubectl -n triton-svc get svc orders -o jsonpath='{.metadata.name} {.spec.clusterIP} {.spec.selector}{\"\\n\"}'\necho \"--- old endpoints\"; kubectl -n triton-svc get ep orders\necho \"--- deployment generation\"; kubectl -n triton get deploy orders -o jsonpath='{.metadata.generation}{\"\\n\"}'\necho \"--- cause.txt\"; cat -A /opt/course/13/cause.txt\necho \"--- fqdn.txt\"; cat -A /opt/course/13/fqdn.txt\necho \"--- wget short name from shopper\"; kubectl -n triton exec shopper -- wget -qO- -T 3 http://orders 2>&1 | head -4\necho \"--- nslookup fqdn from shopper\"; kubectl -n triton exec shopper -- nslookup orders.triton-svc.svc.cluster.local 2>&1 | grep -A1 Name",
+  "passCriteria": [
+    "context: k8s-net",
+    "orders services in all namespaces: two rows, one in triton and one in triton-svc",
+    "new service: ClusterIP 80 80 {\"app\":\"orders\"}",
+    "new endpoints: two IP:80 entries",
+    "old service kept: orders <its ClusterIP> {\"app\":\"orders\"}, unchanged",
+    "old endpoints: <none> (a Service never selects Pods outside its own namespace)",
+    "deployment generation unchanged from setup (1)",
+    "cause.txt: service-namespace=triton-svc pods-namespace=triton$, one line",
+    "fqdn.txt: orders.triton-svc.svc.cluster.local$, one line",
+    "wget short name from shopper: starts with <!DOCTYPE html> and the nginx title, no 'bad address'",
+    "nslookup fqdn from shopper: Name: orders.triton-svc.svc.cluster.local followed by Address: <the old Service's ClusterIP>"
+  ],
+  "method": "wget 'bad address' from a Pod means DNS found no Service of that name in the Pod's own namespace, because a short name is completed with the caller's namespace. Look at both sides of the mismatch: k get svc -A to find where the Service really is, k get pods --show-labels to see where the Pods are, and k get ep on the Service to confirm it selects nothing, since a selector only matches Pods in the Service's namespace. The fix is a Service next to the Pods; the old one stays reachable by its full name <svc>.<ns>.svc.cluster.local.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-net\nk config set-context --current --namespace=triton",
+      "explain": "Switch to the task's context and make triton the default namespace, so exec, get and expose all act where the Pods are and nothing lands in default."
+    },
+    {
+      "cmd": "k exec shopper -- wget -qO- -T 3 http://orders",
+      "explain": "Reproduce the failure from inside the Pod, because Service names only resolve in Pods, never on the node. busybox wget prints 'bad address orders': DNS has no orders in triton. -T 3 keeps a timeout so it cannot hang."
+    },
+    {
+      "cmd": "k get svc\nk get svc -A | grep orders\nk get pods --show-labels",
+      "explain": "Look at both sides. get svc in triton shows no orders at all; -A finds it in triton-svc. The Pods carry app=orders in triton, which the Service's selector would match if they were in the same namespace. That is the cause: right selector, wrong namespace."
+    },
+    {
+      "cmd": "k -n triton-svc get ep orders",
+      "explain": "ENDPOINTS <none> confirms it: a Service only selects Pods in its own namespace, so the old Service has no backends even though the labels match."
+    },
+    {
+      "cmd": "echo \"service-namespace=triton-svc pods-namespace=triton\" > /opt/course/13/cause.txt\ncat /opt/course/13/cause.txt",
+      "explain": "Write the line in exactly the requested shape, Service namespace first, Pod namespace second. echo adds the newline the file needs."
+    },
+    {
+      "cmd": "k expose deploy orders --port=80 --target-port=80\nk get ep orders",
+      "explain": "expose creates a ClusterIP Service named after the Deployment, in the current namespace, with the Deployment's selector copied. Two IP:80 endpoints prove it selects the Pods. Nothing in triton-svc is touched, so the old Service stays as required."
+    },
+    {
+      "cmd": "k exec shopper -- wget -qO- http://orders | head -4",
+      "explain": "The short name now completes to orders.triton.svc.cluster.local, which exists, and nginx answers with its welcome page."
+    },
+    {
+      "cmd": "echo orders.triton-svc.svc.cluster.local > /opt/course/13/fqdn.txt\nk exec shopper -- nslookup orders.triton-svc.svc.cluster.local",
+      "explain": "A Service's full name is <service>.<namespace>.svc.cluster.local, so the old one is reachable across namespaces by naming its namespace. nslookup from the Pod returns the old Service's ClusterIP: DNS resolves because the Service exists, even though it has no endpoints."
+    }
+  ],
+  "lessons": [
+    "A Service selects Pods only in its own namespace; matching labels across namespaces give ENDPOINTS <none>.",
+    "A short name like orders is completed with the calling Pod's namespace; another namespace needs <svc>.<ns> or the full <svc>.<ns>.svc.cluster.local.",
+    "k get svc without -n or -A hides a Service that exists elsewhere; always look at both sides (Service namespace vs Pod namespace).",
+    "wget 'bad address' is a DNS miss (no such Service here); a timeout or 'connection refused' is a Service with no or wrong endpoints.",
+    "DNS resolving is not traffic flowing: a Service with no endpoints still has a ClusterIP and a DNS record.",
+    "k expose deploy NAME --port= creates the Service in the current namespace with the right selector, the fastest fix when the Service must sit next to the Pods."
+  ],
+  "commonMistakes": [
+    "Running wget or nslookup on the node instead of with k exec in shopper: the node has no cluster DNS, so the result says nothing.",
+    "Checking k get svc only in the current namespace and concluding the Service does not exist, without -A to find where it went.",
+    "Inspecting only the Service selector and declaring it correct, without comparing where the Pods actually run.",
+    "Deleting the Service in triton-svc or 'moving' it, which the task forbids.",
+    "Copying the old Service with get -o yaml, changing namespace and applying: the stale clusterIP, resourceVersion and uid cause errors; create a fresh Service with expose instead.",
+    "Writing the cause line with the namespaces swapped, or as two lines instead of one.",
+    "Writing orders.triton-svc (resolves via the search path, but it is not the fully qualified name asked for) into fqdn.txt."
+  ]
+}

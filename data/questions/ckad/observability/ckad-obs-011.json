@@ -1,0 +1,102 @@
+{
+  "id": "ckad-obs-011",
+  "exam": "CKAD",
+  "domain": "Observability and Maintenance",
+  "topic": "Sorting and filtering with kubectl: events and start times",
+  "set": 15,
+  "taskInSet": 1,
+  "weightPercent": 5,
+  "capMinutes": 5,
+  "kind": "output-file",
+  "context": "k8s-obs",
+  "namespace": "etna",
+  "tags": [
+    "events",
+    "sort-by",
+    "field-selector",
+    "startTime",
+    "imagepullbackoff",
+    "custom-columns",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "kubectl-sort-by-and-field-selector",
+    "events-types-and-reasons",
+    "pod-phase-vs-container-state"
+  ],
+  "setup": "kubectl config use-context k8s-obs\nkubectl create ns etna 2>/dev/null\nkubectl label ns etna ckad=practice --overwrite\nkubectl -n etna delete pod w1 w2 w3 w4 w5 bad --ignore-not-found --force --grace-period=0 2>/dev/null\nfor p in w1 w2 w3 w4 w5; do kubectl -n etna run $p --image=busybox:1.36 --restart=Never -- sleep 3600; sleep 2; done\nkubectl -n etna run bad --image=busybox:1.36.0-nonexistent --restart=Never -- sleep 3600\nkubectl -n etna wait --for=condition=Ready pod/w1 pod/w2 pod/w3 pod/w4 pod/w5 --timeout=120s\nfor i in $(seq 1 20); do kubectl -n etna get events --field-selector involvedObject.name=bad,reason=BackOff --no-headers 2>/dev/null | grep -q . && break; sleep 3; done\nclear && echo \"Set 15 Task 1 ready. Start your timer.\"",
+  "situation": "Namespace etna holds six Pods started one after another. Five of them run; one, Pod bad, **cannot pull its image** and keeps producing Warning events. The team wants three small reports written with plain `kubectl` filtering and sorting, **no manual editing of the output**.",
+  "requirements": [
+    {
+      "title": "Running Pods by start time",
+      "text": "Write the **names** of all Pods in Namespace etna whose phase is `Running`, ordered by `.status.startTime` **oldest first**, one name per line, to /opt/course/11/by-start.txt. Use `kubectl get pods` with `--sort-by`; the file must contain **bare Pod names only** (no `pod/` prefix, no header, no other columns).",
+      "warn": "Pods that are **not** Running must **not** appear in the file."
+    },
+    {
+      "title": "Distinct Warning reasons",
+      "text": "Write the **REASON** values of all events of type `Warning` in Namespace etna, **de-duplicated and sorted alphabetically** (`sort -u`), one per line, nothing else, to /opt/course/11/reasons.txt."
+    },
+    {
+      "title": "Count the warnings of one Pod",
+      "text": "Write the **number** of Warning events whose involved object is Pod bad, as printed by `kubectl get events -n etna --field-selector involvedObject.name=bad,type=Warning --no-headers | wc -l`, to /opt/course/11/count.txt. The file must contain **one integer only**."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-obs", "kind": "value" },
+    { "label": "Namespace", "value": "etna", "kind": "resource" },
+    { "label": "Broken Pod", "value": "bad", "kind": "resource" },
+    { "label": "Sort key", "value": ".status.startTime", "kind": "value" },
+    { "label": "Field selector", "value": "involvedObject.name=bad,type=Warning", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/11/by-start.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/11/reasons.txt", "kind": "path" },
+    { "label": "File 3", "value": "/opt/course/11/count.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- pods by start\"; kubectl -n etna get pods --sort-by=.status.startTime -o custom-columns=NAME:.metadata.name,PHASE:.status.phase,START:.status.startTime\necho \"--- by-start.txt\"; cat -A /opt/course/11/by-start.txt\necho \"--- by-start.txt vs live\"; kubectl -n etna get pods --field-selector=status.phase=Running --sort-by=.status.startTime -o name | sed 's#^pod/##' | diff - /opt/course/11/by-start.txt && echo \"SAME\"\necho \"--- reasons.txt\"; cat -A /opt/course/11/reasons.txt\necho \"--- live reasons\"; kubectl -n etna get events --field-selector type=Warning -o custom-columns=REASON:.reason --no-headers | sort -u\necho \"--- count.txt\"; cat -A /opt/course/11/count.txt\necho \"--- live count\"; kubectl -n etna get events --field-selector involvedObject.name=bad,type=Warning --no-headers | wc -l",
+  "passCriteria": [
+    "pods by start: w1..w5 Running with climbing START times, bad Pending",
+    "by-start.txt: five lines w1$ w2$ w3$ w4$ w5$ in that order, no pod/ prefix, no header, bad absent",
+    "by-start.txt vs live: SAME (no diff lines)",
+    "reasons.txt: exactly BackOff$ then Failed$, two lines, and identical to live reasons",
+    "count.txt: one integer >= 1 with no spaces or text, e.g. 3$; may be lower than the live count if more events arrived after you wrote it, but never 0"
+  ],
+  "method": "kubectl can do the filtering and ordering itself: --field-selector narrows the list on server-side fields such as status.phase, type or involvedObject.name, --sort-by orders it by one JSONPath field, and -o name / custom-columns / jsonpath choose the shape. Build each command step by step: get the list right, add the filter, add the sort, then pick the output format, and only then redirect to the file. Finish with cat -A on each file so a prefix, header or trailing space never costs the task.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-obs\nk config set-context --current --namespace=etna",
+      "explain": "Switch to the task context and make etna the default namespace; an events or pods listing run in default would silently return a different set and the files would be wrong."
+    },
+    {
+      "cmd": "k get pods -o wide",
+      "explain": "One listing frames the task: w1..w5 Running, bad in ImagePullBackOff with phase Pending. Pod bad also has a startTime, so a plain --sort-by listing would include it; requirement 1 wants only Running Pods."
+    },
+    {
+      "cmd": "k get pods --field-selector=status.phase=Running --sort-by=.status.startTime -o name | cut -d/ -f2 > /opt/course/11/by-start.txt\ncat -A /opt/course/11/by-start.txt",
+      "explain": "status.phase=Running drops bad; --sort-by takes one JSONPath field (startTime is RFC3339, so text order is time order, oldest first); -o name prints pod/w1, and cut -d/ -f2 strips the pod/ prefix. -o custom-columns=:.metadata.name --no-headers is an equivalent shape. cat -A proves five bare names."
+    },
+    {
+      "cmd": "k get events --field-selector type=Warning --sort-by=.metadata.creationTimestamp -o custom-columns=REASON:.reason --no-headers | sort -u > /opt/course/11/reasons.txt\ncat -A /opt/course/11/reasons.txt",
+      "explain": "type=Warning keeps only warnings (the healthy Pods only emit Normal events). custom-columns picks the reason field alone and --no-headers removes the REASON title; sort -u de-duplicates and fixes the order, giving BackOff then Failed. awk '{print $3}' on the default table works too but is fragile."
+    },
+    {
+      "cmd": "k get events --field-selector involvedObject.name=bad,type=Warning --no-headers | wc -l > /opt/course/11/count.txt\ncat -A /opt/course/11/count.txt",
+      "explain": "Two selectors joined by a comma are ANDed. Field keys are case-sensitive: involvedobject.name errors with 'field label not supported' and wc -l would then write 0 to the file, so always look at the result. On Linux wc -l prints the bare number."
+    }
+  ],
+  "lessons": [
+    "--sort-by=<jsonpath> orders a listing on one field; combine it with --field-selector to filter on server-side fields (status.phase, type, reason, involvedObject.name).",
+    "-o name prefixes the kind (pod/); use cut -d/ -f2 or -o custom-columns=:.metadata.name --no-headers when bare names are required.",
+    "kubectl get events is not chronological by default; add --sort-by=.metadata.creationTimestamp (or use kubectl events, which sorts by time and has --types and --for).",
+    "A Pod stuck in ImagePullBackOff has phase Pending but still owns a startTime, so a phase filter is needed to exclude it.",
+    "Pipe to a file only after the command prints the right shape; then cat -A the file."
+  ],
+  "commonMistakes": [
+    "Forgetting the namespace: the commands list default (empty) and the files end up empty or with the wrong Pods.",
+    "Leaving the pod/ prefix from -o name in by-start.txt.",
+    "Including Pod bad because --sort-by was used without --field-selector=status.phase=Running.",
+    "Typing involvedobject.name or Type=Warning: field selectors are case-sensitive and the error turns into a 0 in count.txt.",
+    "Writing the whole events table (LAST SEEN, TYPE, OBJECT, MESSAGE) into reasons.txt instead of the REASON column only.",
+    "Leaving the REASON header line in reasons.txt by omitting --no-headers.",
+    "Misspelling the sort key (.status.startime): kubectl errors with 'couldn't find any field with path', and a redirect already in place leaves an empty file."
+  ]
+}

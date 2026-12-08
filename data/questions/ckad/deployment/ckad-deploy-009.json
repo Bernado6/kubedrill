@@ -1,0 +1,112 @@
+{
+  "id": "ckad-deploy-009",
+  "exam": "CKAD",
+  "domain": "Deployment",
+  "topic": "Helm investigate and repair: roll back a broken release, read a past revision's values, uninstall across namespaces",
+  "set": 9,
+  "taskInSet": 4,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "investigate",
+  "context": "k8s-deploy",
+  "namespace": "yukon",
+  "tags": [
+    "helm",
+    "helm-ls",
+    "helm-history",
+    "helm-rollback",
+    "helm-uninstall",
+    "helm-get-values",
+    "output-file"
+  ],
+  "requires": { "tools": ["helm"] },
+  "concepts": [
+    "helm-releases-and-revisions",
+    "helm-rollback",
+    "helm-get-values-per-revision"
+  ],
+  "setup": "kubectl config use-context k8s-deploy\nkubectl create ns yukon\nkubectl label ns yukon ckad=practice --overwrite\nkubectl create ns yukon-legacy\nkubectl label ns yukon-legacy ckad=practice --overwrite\nmkdir -p /opt/course/9/chart/templates\ncat > /opt/course/9/chart/Chart.yaml <<'EOF'\napiVersion: v2\nname: portalapp\ndescription: Tiny nginx chart for CKAD drills\ntype: application\nversion: 1.4.0\nappVersion: \"1.26\"\nEOF\ncat > /opt/course/9/chart/values.yaml <<'EOF'\nreplicaCount: 1\nimage:\n  repository: nginx\n  tag: 1.26-alpine\nservice:\n  port: 80\nEOF\ncat > /opt/course/9/chart/templates/deployment.yaml <<'EOF'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}-web\n  labels:\n    app: {{ .Release.Name }}\nspec:\n  replicas: {{ .Values.replicaCount }}\n  selector:\n    matchLabels:\n      app: {{ .Release.Name }}\n  template:\n    metadata:\n      labels:\n        app: {{ .Release.Name }}\n    spec:\n      containers:\n      - name: web\n        image: \"{{ .Values.image.repository }}:{{ .Values.image.tag }}\"\n        ports:\n        - containerPort: 80\nEOF\ncat > /opt/course/9/chart/templates/service.yaml <<'EOF'\napiVersion: v1\nkind: Service\nmetadata:\n  name: {{ .Release.Name }}-web\nspec:\n  selector:\n    app: {{ .Release.Name }}\n  ports:\n  - port: {{ .Values.service.port }}\n    targetPort: 80\nEOF\nhelm upgrade --install portal /opt/course/9/chart -n yukon --set replicaCount=2\nkubectl -n yukon rollout status deploy portal-web --timeout=180s\nhelm upgrade portal /opt/course/9/chart -n yukon --set replicaCount=3\nkubectl -n yukon rollout status deploy portal-web --timeout=180s\nhelm upgrade portal /opt/course/9/chart -n yukon --set replicaCount=3 --set image.tag=1.27-alpne\nhelm upgrade --install legacy-portal /opt/course/9/chart -n yukon-legacy\nsleep 5\nclear && echo \"Task 4 ready. Start your timer.\"",
+  "situation": "Release portal in Namespace yukon was upgraded by different people and its newest Pods **cannot start**; the version before the last upgrade worked. Somewhere in the cluster an old release named legacy-portal from the same chart is still installed and must go.",
+  "requirements": [
+    {
+      "title": "Roll portal back",
+      "text": "Roll release portal back to the **previous revision** (the one deployed just before the broken upgrade) using Helm's rollback. Afterwards Deployment portal-web must be fully Ready on image tag `1.26-alpine`.",
+      "warn": "**Do not** uninstall portal and **do not** run `helm upgrade` or `kubectl set image` to fix it."
+    },
+    {
+      "title": "Read a past revision's image tag",
+      "text": "Find the value of the key `image.tag` that release portal used in **revision 1**, using `helm get values portal -n yukon --revision 1` (add `--all` if the key was not user-supplied in that revision, so that chart defaults are included). Write that **tag only** to /opt/course/9/rev1-tag.txt."
+    },
+    {
+      "title": "Find and remove legacy-portal",
+      "text": "Find the Namespace in which release legacy-portal is installed and write that Namespace name, **nothing else**, to /opt/course/9/legacy-ns.txt. Then **uninstall** legacy-portal.",
+      "warn": "**Do not** delete the Namespace itself, and **do not** touch any release that is not named legacy-portal."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-deploy", "kind": "value" },
+    { "label": "Namespace", "value": "yukon", "kind": "resource" },
+    { "label": "Release 1", "value": "portal", "kind": "resource" },
+    { "label": "Release 2", "value": "legacy-portal", "kind": "resource" },
+    { "label": "Deployment (rendered)", "value": "portal-web", "kind": "resource" },
+    { "label": "Value key", "value": "image.tag", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/9/rev1-tag.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/9/legacy-ns.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- portal history\"; helm history portal -n yukon\necho \"--- portal values\"; helm get values portal -n yukon\necho \"--- portal deployment\"; kubectl -n yukon get deploy portal-web -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.spec.template.spec.containers[0].image}{\"\\n\"}'\necho \"--- portal pods\"; kubectl -n yukon get pods -l app=portal -o jsonpath='{range .items[*]}{.status.phase}{\"\\t\"}{.spec.containers[0].image}{\"\\n\"}{end}'\necho \"--- rev1-tag.txt\"; cat -A /opt/course/9/rev1-tag.txt\necho \"--- legacy-ns.txt\"; cat -A /opt/course/9/legacy-ns.txt\necho \"--- all releases\"; helm ls -A --no-headers | awk '{print $1, $2, $3, $8}'\necho \"--- legacy namespace still exists\"; kubectl get ns yukon-legacy -o jsonpath='{.metadata.name} {.status.phase}{\"\\n\"}'\necho \"--- legacy resources left\"; kubectl -n yukon-legacy get deploy,svc --no-headers | wc -l",
+  "passCriteria": [
+    "context: k8s-deploy",
+    "portal history: revisions 1 to 4; revision 4 is deployed with description 'Rollback to 2'; revision 3 superseded",
+    "portal values: replicaCount: 3 and no image.tag override (same as revision 2)",
+    "portal deployment: 3 3 nginx:1.26-alpine",
+    "portal pods: three rows, all Running nginx:1.26-alpine",
+    "rev1-tag.txt: 1.26-alpine$",
+    "legacy-ns.txt: yukon-legacy$",
+    "all releases: portal yukon 4 deployed present; no legacy-portal row",
+    "legacy namespace still exists: yukon-legacy Active",
+    "legacy resources left: 0"
+  ],
+  "method": "Helm questions are answered from Helm's own records: helm ls -A finds releases in every namespace, helm history shows revisions with their status and description, helm get values shows the overrides behind each revision. helm rollback <release> with no revision number goes back to the previous revision and records that as a new revision. helm get values prints only user-supplied values (--set, -f); a key that came from the chart's values.yaml is invisible until you add --all, which merges in the computed defaults. Uninstall always needs the release's own namespace.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-deploy\nk config set-context --current --namespace=yukon\nhelm ls -A\nhelm history portal -n yukon\nk get pods -l app=portal",
+      "explain": "Set the namespace so helm commands default to yukon. helm ls -A lists every release with its namespace: portal in yukon (revision 3) and legacy-portal in yukon-legacy. History shows three revisions of portal; the Pods list shows the newest ones stuck in ImagePullBackOff because revision 3 set a misspelt tag."
+    },
+    {
+      "cmd": "helm rollback portal -n yukon\nk rollout status deploy portal-web\nhelm history portal -n yukon",
+      "explain": "With no revision number, helm rollback goes to the previous revision, here 2 (3 replicas, default tag 1.26-alpine), and re-applies its manifests as a new revision 4 described 'Rollback to 2'. rollout status waits for 3/3 Ready on nginx:1.26-alpine. This is a repair without helm upgrade, as the warn demands."
+    },
+    {
+      "cmd": "helm get values portal -n yukon --revision 1\nhelm get values portal -n yukon --revision 1 --all",
+      "explain": "The first command prints only what was user-supplied in revision 1: replicaCount: 2 and no image key at all. That means image.tag came from the chart defaults, so add --all to see the computed values of that revision including defaults: image.tag is 1.26-alpine."
+    },
+    {
+      "cmd": "helm get values portal -n yukon --revision 1 --all -o json | yq -p=json '.image.tag' > /opt/course/9/rev1-tag.txt\ncat -A /opt/course/9/rev1-tag.txt",
+      "explain": "-o json plus yq extracts the single value with no key or indentation, giving the required 'tag only' shape (1.26-alpine). Without yq: pipe the YAML through grep 'tag:' and awk '{print $2}', or simply echo 1.26-alpine > /opt/course/9/rev1-tag.txt once you have read it."
+    },
+    {
+      "cmd": "helm ls -A --no-headers | grep legacy-portal | awk '{print $2}' > /opt/course/9/legacy-ns.txt\ncat -A /opt/course/9/legacy-ns.txt",
+      "explain": "Column 2 of helm ls is NAMESPACE; awk prints just that word, which is the required shape (yukon-legacy alone)."
+    },
+    {
+      "cmd": "helm uninstall legacy-portal -n yukon-legacy\nhelm ls -A\nk get ns yukon-legacy",
+      "explain": "Uninstall needs the release's own namespace or it answers 'release: not found'. Helm deletes the Deployment and Service it created and removes the release record; the Namespace is left alone, as required."
+    }
+  ],
+  "lessons": [
+    "helm ls -A is the first command for any 'where is release X' question; column 2 is the namespace.",
+    "helm rollback <release> with no number means the previous revision; a rollback is itself a new revision (Rollback to N).",
+    "helm get values --revision N shows only the user-supplied overrides of that revision; add --all to include chart defaults.",
+    "A key missing from helm get values is not an error: it means the chart default applied, which --all reveals.",
+    "helm uninstall and helm get need -n <release namespace>; set-context to the release's namespace or pass -n every time."
+  ],
+  "commonMistakes": [
+    "Fixing the tag with helm upgrade --set image.tag=1.26-alpine, which violates the rollback requirement and changes the history.",
+    "Running helm get values --revision 1 without --all, seeing no image key, and writing an empty or wrong rev1-tag.txt.",
+    "Writing the whole 'tag: 1.26-alpine' line into rev1-tag.txt instead of the tag alone.",
+    "helm uninstall legacy-portal without -n yukon-legacy: 'release: not found'.",
+    "Deleting Namespace yukon-legacy to get rid of the release, breaking the warn.",
+    "Writing the whole helm ls row into legacy-ns.txt instead of the namespace word alone.",
+    "Not waiting for rollout status after the rollback and calling the task done with Pods still Terminating."
+  ]
+}

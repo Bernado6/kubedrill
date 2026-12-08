@@ -1,0 +1,114 @@
+{
+  "id": "ckad-build-001",
+  "exam": "CKAD",
+  "domain": "Design and Build",
+  "topic": "Job with completions, parallelism, backoffLimit and activeDeadlineSeconds",
+  "set": 3,
+  "taskInSet": 1,
+  "weightPercent": 6,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-build",
+  "namespace": "heron",
+  "tags": [
+    "job",
+    "completions",
+    "parallelism",
+    "backoffLimit",
+    "activeDeadlineSeconds",
+    "restartPolicy",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "job-completions-and-parallelism",
+    "job-pod-restart-policy",
+    "dry-run-generate-then-edit"
+  ],
+  "setup": "kubectl config use-context k8s-build\nkubectl create ns heron 2>/dev/null\nkubectl label ns heron ckad=practice --overwrite\nkubectl -n heron delete job digest-run --ignore-not-found\nclear && echo \"Task 1 ready. Start your timer.\"",
+  "situation": "Team heron needs a **one-off batch run** that processes four work items. Each item is handled by one Pod, and the team wants **at most two** Pods working at the same time.",
+  "requirements": [
+    {
+      "title": "Create the Job",
+      "text": "In Namespace heron create a Job named digest-run using image `busybox:1.36`. Each Pod must run the command `sh -c 'echo processing on $(hostname); sleep 3'`."
+    },
+    {
+      "title": "Four completions, two at a time",
+      "text": "The Job must finish after **exactly 4 successful Pod runs** (`completions: 4`) and never run **more than 2 Pods in parallel** (`parallelism: 2`)."
+    },
+    {
+      "title": "Failure and time limits",
+      "text": "Retry failed Pods at most **2 times** (`backoffLimit: 2`) and abort the whole Job if it is still running after **90 seconds** (`activeDeadlineSeconds: 90`). Containers that fail must be restarted **in place** by the kubelet, i.e. the Pod `restartPolicy` must be `OnFailure`."
+    },
+    {
+      "title": "Label the Pods",
+      "text": "Every Pod created by the Job must carry the label `tier=batch` (set it on the Pod template, not only on the Job)."
+    },
+    {
+      "title": "Record the result",
+      "text": "Wait for the Job to complete, then write the Job's **succeeded count only** (the number, one line, nothing else) to /opt/course/1/succeeded.txt.",
+      "warn": "The Job and its Pods **must still exist** when you finish: do not delete them and do not set a TTL."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-build", "kind": "value" },
+    { "label": "Namespace", "value": "heron", "kind": "resource" },
+    { "label": "Job", "value": "digest-run", "kind": "resource" },
+    { "label": "Image", "value": "busybox:1.36", "kind": "value" },
+    { "label": "Pod label", "value": "tier=batch", "kind": "value" },
+    { "label": "File", "value": "/opt/course/1/succeeded.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- job spec: completions parallelism backoffLimit activeDeadlineSeconds ttl\"; kubectl -n heron get job digest-run -o jsonpath='{.spec.completions} {.spec.parallelism} {.spec.backoffLimit} {.spec.activeDeadlineSeconds} ttl={.spec.ttlSecondsAfterFinished}{\"\\n\"}'\necho \"--- template: restartPolicy tier image command\"; kubectl -n heron get job digest-run -o jsonpath='{.spec.template.spec.restartPolicy} {.spec.template.metadata.labels.tier} {.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].command}{\"\\n\"}'\necho \"--- status: succeeded failed complete\"; kubectl -n heron get job digest-run -o jsonpath='{.status.succeeded} failed={.status.failed} {.status.conditions[?(@.type==\"Complete\")].status}{\"\\n\"}'\necho \"--- pods by status\"; kubectl -n heron get pods -l batch.kubernetes.io/job-name=digest-run --no-headers | awk '{print $3}' | sort | uniq -c\necho \"--- pods carry tier=batch\"; kubectl -n heron get pods -l tier=batch --no-headers | wc -l\necho \"--- succeeded.txt\"; cat -A /opt/course/1/succeeded.txt",
+  "passCriteria": [
+    "context: k8s-build",
+    "job spec: 4 2 2 90 ttl= (ttl empty)",
+    "template: OnFailure batch busybox:1.36 [\"sh\",\"-c\",\"echo processing on $(hostname); sleep 3\"]",
+    "status: 4 failed= True",
+    "pods by status: 4 Completed (no Error rows)",
+    "pods carry tier=batch: 4",
+    "succeeded.txt: 4$ (single line, just the number)"
+  ],
+  "method": "A Job is a Pod template plus run-control fields that all live directly under spec: completions (how many successes), parallelism (how many at once), backoffLimit (how many retries), activeDeadlineSeconds (wall-clock cap). Generate the skeleton with k create job --dry-run so the apiVersion, kind and command array are right, then add the four numbers and fix the restartPolicy in the editor. Only Never and OnFailure are legal for a Job's Pods; the generator picks Never, so read what it wrote before applying.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-build\nk config set-context --current --namespace=heron",
+      "explain": "Switch to the task's context and make heron the default namespace, so every later command lands in the right place without -n."
+    },
+    {
+      "cmd": "k create job digest-run --image=busybox:1.36 $do -- sh -c 'echo processing on $(hostname); sleep 3' > /opt/course/1/job.yaml",
+      "explain": "The generator writes a valid batch/v1 Job with the command already split into a JSON array. $do must come before the -- separator: everything after -- is the container command. The single quotes keep $(hostname) literal so it is expanded inside the container, not by your shell."
+    },
+    {
+      "cmd": "vim /opt/course/1/job.yaml",
+      "explain": "Add the four control fields directly under spec (siblings of template, not inside it), change restartPolicy from the generated Never to OnFailure, and add the tier label under template.metadata. The resulting file is shown in the next step."
+    },
+    {
+      "cmd": "cat <<'EOF' > /opt/course/1/job.yaml\napiVersion: batch/v1\nkind: Job\nmetadata:\n  name: digest-run\n  namespace: heron\nspec:\n  completions: 4\n  parallelism: 2\n  backoffLimit: 2\n  activeDeadlineSeconds: 90\n  template:\n    metadata:\n      labels:\n        tier: batch\n    spec:\n      restartPolicy: OnFailure\n      containers:\n      - name: digest-run\n        image: busybox:1.36\n        command:\n        - sh\n        - -c\n        - echo processing on $(hostname); sleep 3\nEOF\nk apply -f /opt/course/1/job.yaml",
+      "explain": "The complete file for reference (write it this way if the editor route goes wrong). template.metadata.labels is where Pod labels live; a label under metadata.labels at the top would only label the Job object. Apply creates the Job and the controller starts two Pods at once."
+    },
+    {
+      "cmd": "k wait --for=condition=complete job/digest-run --timeout=90s\nk get pods",
+      "explain": "k wait blocks until the Complete condition is True (about 10 seconds: two waves of two Pods, 3 s each plus scheduling). The Pod list shows four Completed Pods, proving completions and the label."
+    },
+    {
+      "cmd": "k get job digest-run -o jsonpath='{.status.succeeded}{\"\\n\"}' > /opt/course/1/succeeded.txt\ncat /opt/course/1/succeeded.txt",
+      "explain": "jsonpath prints exactly the field asked for; the trailing {\"\\n\"} ends the line so the file is one clean line containing 4. Reading the value from the cluster instead of typing it means the file is right even if the run surprised you."
+    }
+  ],
+  "lessons": [
+    "completions, parallelism, backoffLimit and activeDeadlineSeconds are siblings of template under Job spec; nothing goes inside the container.",
+    "k create job generates restartPolicy: Never; the exam often asks for OnFailure, so read the generated YAML before applying.",
+    "Pod labels go in spec.template.metadata.labels; metadata.labels at the top labels only the Job.",
+    "k wait --for=condition=complete job/<name> is the fastest way to block until a Job finishes.",
+    "Pull requested numbers from the cluster with jsonpath into the file; never type them from memory."
+  ],
+  "commonMistakes": [
+    "Forgetting -n heron or the set-context step, so the Job lands in app-build and the checks find nothing.",
+    "Putting completions/parallelism under template.spec, where the API server rejects them as unknown fields.",
+    "Leaving the generated restartPolicy: Never because it looked fine.",
+    "Labelling the Job instead of the Pod template, so k get pods -l tier=batch returns nothing.",
+    "Placing $do after the -- separator, which makes --dry-run=client part of the container command.",
+    "Writing '4 pods completed' or 'succeeded: 4' to the file instead of the bare number.",
+    "Adding ttlSecondsAfterFinished out of habit, which deletes the Job before grading."
+  ]
+}

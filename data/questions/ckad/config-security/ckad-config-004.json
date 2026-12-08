@@ -1,0 +1,124 @@
+{
+  "id": "ckad-config-004",
+  "exam": "CKAD",
+  "domain": "Configuration and Security",
+  "topic": "Fix a RoleBinding that grants nothing",
+  "set": 2,
+  "taskInSet": 4,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "fix-the-broken-thing",
+  "context": "k8s-config",
+  "namespace": "xenon",
+  "tags": [
+    "rbac",
+    "rolebinding",
+    "role",
+    "serviceaccount",
+    "auth-can-i",
+    "curl",
+    "api-server",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "rbac-subject-namespace-vs-binding-namespace",
+    "roleref-is-immutable",
+    "rolebinding-to-clusterrole-scopes-to-one-namespace",
+    "serviceaccount-token-api-access",
+    "auth-can-i-impersonation"
+  ],
+  "setup": "kubectl config use-context k8s-config\nkubectl create ns xenon 2>/dev/null\nkubectl label ns xenon ckad=practice --overwrite\nkubectl -n xenon delete pod reporter --ignore-not-found --force --grace-period=0\nkubectl -n xenon delete rolebinding reporter-binding --ignore-not-found\nkubectl -n xenon delete role pod-lister --ignore-not-found\nkubectl -n xenon delete sa reporter --ignore-not-found\nrm -f /opt/course/4/status.txt /opt/course/4/can-i.txt\nkubectl -n xenon create sa reporter\nkubectl -n xenon create role pod-lister --verb=get,list --resource=pods\nkubectl apply -f - <<'YAML'\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata:\n  name: reporter-binding\n  namespace: xenon\nsubjects:\n- kind: ServiceAccount\n  name: reporter\n  namespace: default\nroleRef:\n  apiGroup: rbac.authorization.k8s.io\n  kind: ClusterRole\n  name: pod-lister\nYAML\nkubectl apply -f - <<'YAML'\napiVersion: v1\nkind: Pod\nmetadata:\n  name: reporter\n  namespace: xenon\nspec:\n  serviceAccountName: reporter\n  containers:\n  - name: curl\n    image: curlimages/curl:8.10.1\n    command: [\"sleep\", \"86400\"]\nYAML\nkubectl -n xenon wait --for=condition=Ready pod/reporter --timeout=180s\nclear && echo \"Set 2 Task 4 ready. Start your timer.\"",
+  "situation": "Pod reporter in Namespace xenon runs under ServiceAccount reporter and must **list the Pods of its own Namespace** through the API server. Role pod-lister and RoleBinding reporter-binding were created for it, yet **every request from the Pod is still refused**.",
+  "requirements": [
+    {
+      "title": "Record the status before",
+      "text": "**Before changing anything**, run this from inside Pod reporter and write the HTTP status it returns as `before: <code>` to /opt/course/4/status.txt: `curl -s -o /dev/null -w '%{http_code}' --cacert /var/run/secrets/kubernetes.io/serviceaccount/ca.crt -H \"Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" https://kubernetes.default.svc/api/v1/namespaces/xenon/pods`. The `$(cat …)` must expand **inside the Pod**, so wrap the whole command in `sh -c '…'`."
+    },
+    {
+      "title": "Fix the binding",
+      "text": "Fix RoleBinding reporter-binding so that ServiceAccount reporter in Namespace xenon can **list Pods** in Namespace xenon.",
+      "warn": "**Do not delete or edit** Role pod-lister. The binding **must keep** the name reporter-binding."
+    },
+    {
+      "title": "Record the status after",
+      "text": "Run the same `curl` again from inside Pod reporter and **append** the result as `after: <code>` to /opt/course/4/status.txt. The file must contain **exactly two lines**."
+    },
+    {
+      "title": "Prove it with can-i",
+      "text": "Write the output of `kubectl auth can-i list pods --as=system:serviceaccount:xenon:reporter -n xenon` to /opt/course/4/can-i.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-config", "kind": "value" },
+    { "label": "Namespace", "value": "xenon", "kind": "resource" },
+    { "label": "ServiceAccount", "value": "reporter", "kind": "resource" },
+    { "label": "Role", "value": "pod-lister", "kind": "resource" },
+    { "label": "RoleBinding", "value": "reporter-binding", "kind": "resource" },
+    { "label": "Pod", "value": "reporter", "kind": "resource" },
+    { "label": "Image", "value": "curlimages/curl:8.10.1", "kind": "value" },
+    { "label": "API URL", "value": "https://kubernetes.default.svc/api/v1/namespaces/xenon/pods", "kind": "value" },
+    { "label": "Impersonated user", "value": "system:serviceaccount:xenon:reporter", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/4/status.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/4/can-i.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- rolebinding\"; kubectl -n xenon get rolebinding reporter-binding -o jsonpath='{.roleRef.kind}/{.roleRef.name} {.subjects}{\"\\n\"}'\necho \"--- role untouched\"; kubectl -n xenon get role pod-lister -o jsonpath='{.metadata.creationTimestamp} {.rules}{\"\\n\"}'\necho \"--- can-i live\"; kubectl auth can-i list pods --as=system:serviceaccount:xenon:reporter -n xenon\necho \"--- curl live\"; kubectl -n xenon exec reporter -- sh -c 'curl -s -o /dev/null -w \"%{http_code}\\n\" --cacert /var/run/secrets/kubernetes.io/serviceaccount/ca.crt -H \"Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" https://kubernetes.default.svc/api/v1/namespaces/xenon/pods'\necho \"--- status.txt\"; cat -A /opt/course/4/status.txt\necho \"--- can-i.txt\"; cat -A /opt/course/4/can-i.txt",
+  "passCriteria": [
+    "rolebinding: Role/pod-lister [{\"kind\":\"ServiceAccount\",\"name\":\"reporter\",\"namespace\":\"xenon\"}]",
+    "role untouched: creationTimestamp from before the timer started, rules [{\"apiGroups\":[\"\"],\"resources\":[\"pods\"],\"verbs\":[\"get\",\"list\"]}]",
+    "can-i live: yes",
+    "curl live: 200",
+    "status.txt: before: 403$ then after: 200$, nothing else",
+    "can-i.txt: yes$"
+  ],
+  "method": "RBAC has three parts: who (subjects, each with kind, name and namespace), what (the Role rules) and the link (roleRef). When a binding exists but grants nothing, read it with -o yaml and compare each part with reality: the subject namespace must be the ServiceAccount's own Namespace, and roleRef.kind must name a kind that actually exists. roleRef is immutable, so a wrong roleRef means the binding is deleted and recreated, which k create rolebinding does in one line. Verify first with k auth can-i --as=system:serviceaccount:<ns>:<sa>, then with the real token from inside the Pod.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-config\nk config set-context --current --namespace=xenon",
+      "explain": "Switch to the task context and make xenon the default Namespace. k create rolebinding and k exec both use the current Namespace, so this one line saves a -n on every command and stops the fix landing in default."
+    },
+    {
+      "cmd": "k exec reporter -- sh -c 'curl -s -o /dev/null -w \"%{http_code}\" --cacert /var/run/secrets/kubernetes.io/serviceaccount/ca.crt -H \"Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" https://kubernetes.default.svc/api/v1/namespaces/xenon/pods'; echo",
+      "explain": "The whole command runs inside the Pod through sh -c, so $(cat …token) reads the Pod's projected token; the node has no such file. The single quotes also stop the node shell from expanding $(…) early. -w \"%{http_code}\" prints only the status, 403 here, because the Pod's identity system:serviceaccount:xenon:reporter has no working binding. The trailing echo just gives the prompt a newline."
+    },
+    {
+      "cmd": "echo \"before: 403\" > /opt/course/4/status.txt",
+      "explain": "Record the status in the exact requested shape, key, colon, space, code. > creates the file; the second line is appended later with >>."
+    },
+    {
+      "cmd": "k get rolebinding reporter-binding -o yaml\nk get role pod-lister\nk get clusterrole pod-lister",
+      "explain": "Compare the binding with what exists. subjects[0].namespace is default, but the ServiceAccount lives in xenon, so the subject names a ServiceAccount that does not exist. roleRef.kind is ClusterRole, but pod-lister exists only as a Role in xenon; k get clusterrole pod-lister returns NotFound. Two faults, both in the binding, none in the Role."
+    },
+    {
+      "cmd": "k delete rolebinding reporter-binding\nk create rolebinding reporter-binding --role=pod-lister --serviceaccount=xenon:reporter",
+      "explain": "roleRef cannot be changed on a live binding; k edit would be rejected with 'cannot change roleRef'. Delete and recreate instead. --role= sets roleRef.kind Role, and --serviceaccount=xenon:reporter writes the subject with namespace xenon. The Role is never touched and the binding keeps its name."
+    },
+    {
+      "cmd": "k auth can-i list pods --as=system:serviceaccount:xenon:reporter -n xenon > /opt/course/4/can-i.txt\ncat /opt/course/4/can-i.txt",
+      "explain": "--as impersonates the ServiceAccount's user name, and -n is written out because the task quotes the command with it. yes proves the binding now works; no means the subject or roleRef is still wrong."
+    },
+    {
+      "cmd": "k exec reporter -- sh -c 'curl -s -o /dev/null -w \"%{http_code}\" --cacert /var/run/secrets/kubernetes.io/serviceaccount/ca.crt -H \"Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" https://kubernetes.default.svc/api/v1/namespaces/xenon/pods'; echo\necho \"after: 200\" >> /opt/course/4/status.txt\ncat -A /opt/course/4/status.txt",
+      "explain": "RBAC is evaluated on every request, so the Pod needs no restart; the same token now returns 200. >> appends line two; a single > would overwrite the before line. cat -A shows both lines end in $ with no stray spaces."
+    }
+  ],
+  "lessons": [
+    "A RoleBinding grants nothing when any of its three parts is wrong: subject namespace, roleRef kind, roleRef name. Read all three against what exists.",
+    "A ServiceAccount subject must carry the Namespace the ServiceAccount lives in, whatever Namespace the binding is in.",
+    "roleRef is immutable: delete and recreate the binding, do not k edit it.",
+    "A RoleBinding may point at a ClusterRole (k create rolebinding --clusterrole=<name>): the ClusterRole's rules then apply only inside the binding's Namespace. That is how a shared ClusterRole is reused per Namespace; only a ClusterRoleBinding grants it everywhere. Here roleRef ClusterRole/pod-lister failed only because no ClusterRole of that name exists.",
+    "k create rolebinding <name> --role=<role> --serviceaccount=<ns>:<sa> builds a correct binding in one line.",
+    "k auth can-i --as=system:serviceaccount:<ns>:<sa> is the fast test; the token call from inside the Pod is the proof.",
+    "Anything that reads the Pod's token must run inside the Pod: k exec <pod> -- sh -c '…'."
+  ],
+  "commonMistakes": [
+    "Working in default because the Namespace was never set, so k create rolebinding lands in default and can-i still says no.",
+    "Running the curl on the node with the $(cat …token) outside sh -c: the file does not exist there, so the header is empty and the code is 401 instead of 403.",
+    "Fixing only the subject namespace and missing roleRef kind ClusterRole, or the other way round; can-i stays no.",
+    "Treating roleRef.kind: ClusterRole in a RoleBinding as wrong by itself. A RoleBinding to an existing ClusterRole is valid and scopes its rules to the binding's Namespace; the fault here is that pod-lister exists only as a Role, so k get clusterrole pod-lister must be checked before deciding which --role/--clusterrole flag to use.",
+    "Trying k edit or applying a saved get -o yaml copy to change roleRef and hitting 'cannot change roleRef' or a resourceVersion Conflict, then looping.",
+    "Deleting and recreating Role pod-lister as part of the fix, which the task forbids.",
+    "Writing 403 and 200 alone, or using > for the second line so only after: 200 is left in status.txt.",
+    "Shell slips in the long curl line: unclosed quotes leaving a > prompt, or %{http_code} typed as %{httpcode}."
+  ]
+}

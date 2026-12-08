@@ -1,0 +1,117 @@
+{
+  "id": "ckad-net-012",
+  "exam": "CKAD",
+  "domain": "Services and Networking",
+  "topic": "LoadBalancer Service on k3s and where the address comes from",
+  "set": 11,
+  "taskInSet": 2,
+  "weightPercent": 5,
+  "capMinutes": 5,
+  "kind": "build",
+  "context": "k8s-net",
+  "namespace": "callisto",
+  "tags": [
+    "service",
+    "loadbalancer",
+    "servicelb",
+    "k3s",
+    "expose",
+    "external-ip",
+    "curl",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "service-types-clusterip-nodeport-loadbalancer",
+    "loadbalancer-is-nodeport-plus-an-external-address",
+    "where-curl-runs-node-vs-pod"
+  ],
+  "setup": "kubectl config use-context k8s-net\nkubectl create ns callisto 2>/dev/null\nkubectl label ns callisto ckad=practice --overwrite\nkubectl -n callisto delete svc board-lb --ignore-not-found\nrm -f /opt/course/12/external-ip.txt /opt/course/12/hostname.txt /opt/course/12/nodeport.txt\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: board\n  namespace: callisto\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: board\n  template:\n    metadata:\n      labels:\n        app: board\n    spec:\n      containers:\n      - name: board\n        image: registry.k8s.io/e2e-test-images/agnhost:2.47\n        args: [\"netexec\", \"--http-port=8080\"]\n        ports:\n        - containerPort: 8080\nYAML\nkubectl -n callisto rollout status deploy board --timeout=180s\nclear && echo \"Set 11 Task 2 ready. Start your timer.\"",
+  "situation": "Deployment board runs **2 agnhost Pods** listening on port `8080` in Namespace callisto. The team wants the platform's load balancer to publish it on port `7000` and needs to know which address it was given.",
+  "requirements": [
+    {
+      "title": "Expose with a LoadBalancer",
+      "text": "Expose Deployment board with a Service named board-lb of type `LoadBalancer` in Namespace callisto. The Service port must be `7000` and the target port `8080`.",
+      "warn": "**Do not change** Deployment board."
+    },
+    {
+      "title": "Record the external address",
+      "text": "Write the **EXTERNAL-IP** of board-lb, **exactly as it appears** in the EXTERNAL-IP column of `kubectl get svc board-lb`, to the file /opt/course/12/external-ip.txt. `<pending>` is **not** an answer: wait until an address is assigned."
+    },
+    {
+      "title": "Prove it and record the node port",
+      "text": "**From the node**, run `curl -s http://<EXTERNAL-IP>:7000/hostname` and save the **full response** to the file /opt/course/12/hostname.txt. Then write the **nodePort** that was allocated to board-lb, as the **number only**, to the file /opt/course/12/nodeport.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-net", "kind": "value" },
+    { "label": "Namespace", "value": "callisto", "kind": "resource" },
+    { "label": "Deployment", "value": "board", "kind": "resource" },
+    { "label": "Service", "value": "board-lb", "kind": "resource" },
+    { "label": "Service type", "value": "LoadBalancer", "kind": "value" },
+    { "label": "Service port", "value": "7000", "kind": "value" },
+    { "label": "Target port", "value": "8080", "kind": "value" },
+    { "label": "Image", "value": "registry.k8s.io/e2e-test-images/agnhost:2.47", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/12/external-ip.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/12/hostname.txt", "kind": "path" },
+    { "label": "File 3", "value": "/opt/course/12/nodeport.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- service\"; kubectl -n callisto get svc board-lb -o jsonpath='{.spec.type} {.spec.ports[0].port} {.spec.ports[0].targetPort} {.spec.ports[0].nodePort} {.spec.selector}{\"\\n\"}'\necho \"--- get svc\"; kubectl -n callisto get svc board-lb\necho \"--- external-ip live\"; kubectl -n callisto get svc board-lb -o jsonpath='{.status.loadBalancer.ingress[*].ip}{\"\\n\"}'\necho \"--- endpoints\"; kubectl -n callisto get ep board-lb\necho \"--- deployment generation\"; kubectl -n callisto get deploy board -o jsonpath='{.metadata.generation}{\"\\n\"}'\necho \"--- external-ip.txt\"; cat -A /opt/course/12/external-ip.txt; echo\necho \"--- hostname.txt\"; cat -A /opt/course/12/hostname.txt; echo\necho \"--- pods\"; kubectl -n callisto get pods -l app=board -o name\necho \"--- nodeport.txt\"; cat -A /opt/course/12/nodeport.txt; echo\necho \"--- live curl via lb\"; curl -s -m 5 \"http://$(cat /opt/course/12/external-ip.txt 2>/dev/null):7000/hostname\"; echo\necho \"--- live curl via nodeport\"; curl -s -m 5 -o /dev/null -w '%{http_code}\\n' \"http://$(cat /opt/course/12/external-ip.txt 2>/dev/null):$(cat /opt/course/12/nodeport.txt 2>/dev/null)/hostname\"",
+  "passCriteria": [
+    "context: k8s-net",
+    "service line: LoadBalancer 7000 8080 <a number 30000-32767> {\"app\":\"board\"}",
+    "get svc: TYPE LoadBalancer, EXTERNAL-IP an address (not <pending>), PORT(S) 7000:<nodePort>/TCP",
+    "external-ip live: the node's IP, e.g. 192.168.1.50 (k3s ServiceLB publishes on the node address)",
+    "endpoints: two IP:8080 entries",
+    "deployment generation unchanged from setup (1)",
+    "external-ip.txt: the same address as the external-ip live line followed by $, nothing else, never <pending>",
+    "hostname.txt: a Pod name like board-7c9d8f6b5-x2k4p (agnhost /hostname adds no newline, so no $ is fine)",
+    "pods: the name in hostname.txt is one of the listed pod/board-... names",
+    "nodeport.txt: the same number as the fourth field of the service line, followed by $",
+    "live curl via lb: a board Pod name (may differ from hostname.txt, two replicas)",
+    "live curl via nodeport: 200"
+  ],
+  "method": "A LoadBalancer Service is a NodePort Service plus a request to the platform for an external address, which is why it also gets a nodePort. On k3s the bundled ServiceLB answers the request by running a tiny svclb Pod that binds the port on the node, so EXTERNAL-IP becomes the node's own IP after a few seconds of <pending>. Because that address belongs to the node, curl runs on the node, the opposite of a ClusterIP name, which only resolves inside Pods.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-net\nk config set-context --current --namespace=callisto",
+      "explain": "Switch to the task's context and make callisto the default namespace, so expose finds the Deployment and the Service lands next to it rather than in default."
+    },
+    {
+      "cmd": "k expose deploy board --name=board-lb --type=LoadBalancer --port=7000 --target-port=8080",
+      "explain": "expose copies the Deployment's selector (app=board) so it cannot be mistyped. --type=LoadBalancer is case-sensitive; --port is the Service port the load balancer publishes and --target-port the container port. Kubernetes allocates the nodePort itself, no flag needed."
+    },
+    {
+      "cmd": "k get svc board-lb -w",
+      "explain": "Watch until EXTERNAL-IP changes from <pending> to an address, then Ctrl-C. On k3s this takes a few seconds while the svclb Pod starts in kube-system; the PORT(S) column 7000:3xxxx/TCP shows the Service port and the allocated node port."
+    },
+    {
+      "cmd": "k get svc board-lb --no-headers | awk '{print $4}' > /opt/course/12/external-ip.txt\ncat /opt/course/12/external-ip.txt",
+      "explain": "EXTERNAL-IP is column 4 of get svc (NAME TYPE CLUSTER-IP EXTERNAL-IP ...). --no-headers drops the title row and awk keeps the column verbatim, which is what 'exactly as shown' asks for. Column 3 would be the ClusterIP, a different address."
+    },
+    {
+      "cmd": "curl -s \"http://$(cat /opt/course/12/external-ip.txt):7000/hostname\" > /opt/course/12/hostname.txt\ncat /opt/course/12/hostname.txt; echo",
+      "explain": "The external address is the node's IP, so this curl runs on the node, not inside a Pod. Port 7000 is the Service port; agnhost netexec answers /hostname with the Pod name, which is how you know the request crossed the Service to a backend."
+    },
+    {
+      "cmd": "k get svc board-lb -o jsonpath='{.spec.ports[0].nodePort}{\"\\n\"}' > /opt/course/12/nodeport.txt\ncat /opt/course/12/nodeport.txt",
+      "explain": "A LoadBalancer Service always carries a nodePort because the load balancer forwards to it. jsonpath prints exactly that field and {\"\\n\"} adds the newline. Spell it jsonpath, not jasonpath."
+    }
+  ],
+  "lessons": [
+    "k expose deploy NAME --name= --type=LoadBalancer --port= --target-port= builds the Service in one line with the right selector.",
+    "LoadBalancer = NodePort + external address: read the nodePort from PORT(S) or .spec.ports[0].nodePort.",
+    "EXTERNAL-IP is <pending> until the platform answers; on k3s ServiceLB fills it with the node IP within seconds. Watch with -w, never record <pending>.",
+    "'Exactly as shown' means --no-headers | awk on the column; 'number only' means jsonpath to the field.",
+    "A load balancer or node port address is reachable from the node's shell; a ClusterIP name is not. Pick where curl runs from the Service type."
+  ],
+  "commonMistakes": [
+    "Running expose without the namespace set: 'deployments.apps board not found', or a Service in the wrong namespace.",
+    "Typing --type=loadbalancer or --type=LB; the value must be exactly LoadBalancer.",
+    "Swapping --port and --target-port so the load balancer publishes 8080 and forwards to 7000, where nothing listens.",
+    "Copying <pending> into external-ip.txt because get svc was run once, immediately after expose.",
+    "Writing the CLUSTER-IP (column 3) instead of the EXTERNAL-IP (column 4).",
+    "Curling port 8080 on the external IP instead of the Service port 7000: connection refused.",
+    "k exec into a Pod to curl the external address, or trying the Service name from the node: the right place for this curl is the node."
+  ]
+}

@@ -1,0 +1,108 @@
+{
+  "id": "ckad-deploy-003",
+  "exam": "CKAD",
+  "domain": "Deployment",
+  "topic": "Canary release: two Deployments behind one Service with exact Pod counts",
+  "set": 4,
+  "taskInSet": 3,
+  "weightPercent": 8,
+  "capMinutes": 10,
+  "kind": "build",
+  "context": "k8s-deploy",
+  "namespace": "danube",
+  "tags": [
+    "deployment",
+    "canary",
+    "labels",
+    "service",
+    "endpoints",
+    "scale",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "canary-via-labels-and-replicas",
+    "service-selectors-and-endpoints",
+    "deployment-selector-vs-pod-labels"
+  ],
+  "setup": "kubectl config use-context k8s-deploy\nkubectl create ns danube\nkubectl label ns danube ckad=practice --overwrite\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: checkout-stable\n  namespace: danube\nspec:\n  replicas: 6\n  selector:\n    matchLabels:\n      app: checkout\n      track: stable\n  template:\n    metadata:\n      labels:\n        app: checkout\n        track: stable\n    spec:\n      containers:\n      - name: checkout\n        image: nginx:1.26-alpine\n        ports:\n        - containerPort: 80\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: checkout\n  namespace: danube\nspec:\n  selector:\n    app: checkout\n  ports:\n  - port: 80\n    targetPort: 80\nYAML\nkubectl -n danube rollout status deploy checkout-stable --timeout=180s\nclear && echo \"Task 3 ready. Start your timer.\"",
+  "situation": "Service checkout in Namespace danube sends traffic to the Pods of Deployment checkout-stable (`nginx:1.26-alpine`, **6 replicas**). A new build must be tested as a **canary** that receives a small share of the traffic through the **same Service**.",
+  "requirements": [
+    {
+      "title": "Create the canary",
+      "text": "Create Deployment checkout-canary in Namespace danube with image `nginx:1.27-alpine` and a container named `checkout`. Its Pods must carry the labels `app=checkout` and `track=canary` so that Service checkout selects them."
+    },
+    {
+      "title": "Hit the exact counts",
+      "text": "When you finish, **10 Pods in total** must serve Service checkout: **exactly 2** of them canary Pods and **exactly 8** stable Pods. Adjust replica counts as needed.",
+      "warn": "**Do not change** Service checkout, and **do not change** the image of checkout-stable."
+    },
+    {
+      "title": "Write the split",
+      "text": "Write the resulting replica counts to /opt/course/3/split.txt as **exactly two lines**: `stable=<n>` on the first line and `canary=<n>` on the second."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-deploy", "kind": "value" },
+    { "label": "Namespace", "value": "danube", "kind": "resource" },
+    { "label": "Service", "value": "checkout", "kind": "resource" },
+    { "label": "Stable Deployment", "value": "checkout-stable", "kind": "resource" },
+    { "label": "Canary Deployment", "value": "checkout-canary", "kind": "resource" },
+    { "label": "Container", "value": "checkout", "kind": "resource" },
+    { "label": "Canary image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Canary labels", "value": "app=checkout,track=canary", "kind": "value" },
+    { "label": "Stable replicas", "value": "8", "kind": "value" },
+    { "label": "Canary replicas", "value": "2", "kind": "value" },
+    { "label": "File", "value": "/opt/course/3/split.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- service selector generation\"; kubectl -n danube get svc checkout -o jsonpath='{.spec.selector} {.metadata.generation}{\"\\n\"}'\necho \"--- endpoint count\"; kubectl -n danube get endpointslices -l kubernetes.io/service-name=checkout -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{\"\\n\"}{end}' | wc -l\necho \"--- stable pods\"; kubectl -n danube get pods -l app=checkout,track=stable --field-selector=status.phase=Running --no-headers | wc -l\necho \"--- canary pods\"; kubectl -n danube get pods -l app=checkout,track=canary --field-selector=status.phase=Running --no-headers | wc -l\necho \"--- deployments replicas ready image\"; kubectl -n danube get deploy -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.spec.replicas}{\"\\t\"}{.status.readyReplicas}{\"\\t\"}{.spec.template.spec.containers[0].name}{\"\\t\"}{.spec.template.spec.containers[0].image}{\"\\n\"}{end}'\necho \"--- canary pod labels\"; kubectl -n danube get pods -l track=canary -o jsonpath='{range .items[*]}{.metadata.labels}{\"\\n\"}{end}'\necho \"--- split.txt\"; cat -A /opt/course/3/split.txt",
+  "passCriteria": [
+    "context: k8s-deploy",
+    "service selector generation: {\"app\":\"checkout\"} 1 (selector untouched, generation still 1)",
+    "endpoint count: 10",
+    "stable pods: 8",
+    "canary pods: 2",
+    "deployments: checkout-canary 2 2 checkout nginx:1.27-alpine and checkout-stable 8 8 checkout nginx:1.26-alpine",
+    "canary pod labels: two rows, each including \"app\":\"checkout\" and \"track\":\"canary\"",
+    "split.txt: stable=8$ then canary=2$, two lines only"
+  ],
+  "method": "A Service balances evenly across every Pod its selector matches, so the traffic share is just the Pod share: the task fixes the counts for you, 2 canary and 8 stable out of 10, which means scaling stable up from 6 as well as creating the canary. The canary is a second Deployment whose Pod labels share the Service's selector label (app=checkout) and add a distinguishing one (track=canary); its own selector must include track so the two Deployments never adopt each other's Pods. Generate the canary YAML with $do, fix labels and image in vim, apply, then scale stable.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-deploy\nk config set-context --current --namespace=danube\nk get svc checkout -o jsonpath='{.spec.selector}{\"\\n\"}'\nk get deploy checkout-stable -o yaml | yq '.spec.selector, .spec.template.metadata.labels'",
+      "explain": "Set the namespace, then read both sides of the match: the Service selects app=checkout only, and the stable Pods carry app=checkout plus track=stable. The canary needs app=checkout to be selected and track=canary to be distinguishable."
+    },
+    {
+      "cmd": "k create deploy checkout-canary --image=nginx:1.27-alpine --replicas=2 --port=80 $do > /opt/course/3/canary.yaml\nvim /opt/course/3/canary.yaml",
+      "explain": "The generator writes selector and template labels as app: checkout-canary and names the container checkout-canary. In vim change both label blocks to app: checkout plus track: canary (the selector must include track, otherwise it would also match the stable Pods), and rename the container to checkout. --replicas=2 is the exact canary count the task asks for."
+    },
+    {
+      "cmd": "k apply -f /opt/course/3/canary.yaml\nk scale deploy checkout-stable --replicas=8",
+      "explain": "Apply the canary, then fix the stable count: 10 Pods in total minus 2 canary leaves 8, so stable goes from 6 up to 8. Scaling only changes spec.replicas; the stable image stays 1.26-alpine as required."
+    },
+    {
+      "cmd": "k rollout status deploy checkout-canary\nk rollout status deploy checkout-stable\nk get pods -l app=checkout -L track\nk get endpointslices -l kubernetes.io/service-name=checkout",
+      "explain": "Wait for both Deployments to be Ready, then confirm 10 Pods (8 stable, 2 canary) and 10 endpoint addresses behind the Service. -L track prints the track label as a column so the split is visible at a glance."
+    },
+    {
+      "cmd": "printf 'stable=8\\ncanary=2\\n' > /opt/course/3/split.txt\ncat -A /opt/course/3/split.txt",
+      "explain": "printf with explicit \\n gives exactly two lines in the required order and shape; cat -A shows the $ line ends and nothing extra."
+    }
+  ],
+  "lessons": [
+    "Canary with one Service: the traffic share equals the Pod share, so the exam states the counts (here 2 canary, 8 stable, 10 total) and you make both Deployments match them.",
+    "The canary Deployment shares the Service's selector label and adds its own (track=canary); its own selector must include the distinguishing label.",
+    "Hitting the total usually means scaling the stable Deployment too, not just adding the canary.",
+    "k create deploy ... $do, then fix labels, selector and container name in vim: fast and no stale-YAML conflicts.",
+    "Verify from the Service side (endpointslices count) and the Pod side (-L track) before writing the file."
+  ],
+  "commonMistakes": [
+    "Adding 2 canary Pods next to the 6 stable Pods and stopping: 8 endpoints instead of the required 10.",
+    "Leaving the generated labels app: checkout-canary, so the Service never selects the canary Pods.",
+    "Giving the canary Deployment the selector app: checkout only, so it fights the stable ReplicaSet over Pods.",
+    "Editing the Service selector to include track=canary, which breaks the stable traffic and violates the warn.",
+    "Forgetting the namespace, creating checkout-canary in app-deploy where the Service cannot see it.",
+    "Writing split.txt as one line, or with spaces around the equals sign.",
+    "Checking only the Pod labels and never the endpoint count, so a wrong total goes unnoticed."
+  ]
+}

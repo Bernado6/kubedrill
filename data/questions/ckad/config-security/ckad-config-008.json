@@ -1,0 +1,107 @@
+{
+  "id": "ckad-config-008",
+  "exam": "CKAD",
+  "domain": "Configuration and Security",
+  "topic": "LimitRange defaults, maximum and the admission error",
+  "set": 7,
+  "taskInSet": 3,
+  "weightPercent": 6,
+  "capMinutes": 8,
+  "kind": "investigate",
+  "context": "k8s-config",
+  "namespace": "cobalt",
+  "tags": [
+    "limitrange",
+    "resources",
+    "requests",
+    "limits",
+    "admission",
+    "jsonpath",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "limitrange-default-vs-defaultrequest-vs-min-max",
+    "requests-must-not-exceed-limits",
+    "admission-errors-go-to-stderr"
+  ],
+  "setup": "kubectl config use-context k8s-config\nkubectl create ns cobalt 2>/dev/null\nkubectl label ns cobalt ckad=practice --overwrite\nkubectl -n cobalt delete pod plain greedy --ignore-not-found\nkubectl apply -f - <<'YAML'\napiVersion: v1\nkind: LimitRange\nmetadata:\n  name: cobalt-limits\n  namespace: cobalt\nspec:\n  limits:\n  - type: Container\n    default:\n      cpu: 200m\n      memory: 256Mi\n    defaultRequest:\n      cpu: 100m\n      memory: 128Mi\n    max:\n      cpu: 500m\n      memory: 512Mi\n    min:\n      cpu: 50m\n      memory: 64Mi\nYAML\nclear && echo \"Task 3 ready. Start your timer.\"",
+  "situation": "Namespace cobalt has a LimitRange that a platform team installed. Developers complain that their Pods get **resources they never asked for** and that some Pods are **refused**. Document what the LimitRange does.",
+  "requirements": [
+    {
+      "title": "Record the defaults",
+      "text": "Create a Pod named plain with image `nginx:1.27-alpine` and **no resources block**. Write the requests the cluster assigned to its container, **exactly as** `kubectl get pod plain -o jsonpath='{.spec.containers[0].resources.requests}'` prints them, to /opt/course/8/defaults.txt."
+    },
+    {
+      "title": "Capture the rejection",
+      "text": "Try to create a Pod named greedy with image `nginx:1.27-alpine` whose container **requests and is limited to** `800m` CPU. The creation **must be refused**. Save the full error message kubectl prints to /opt/course/8/rejected.txt; it must contain the word `maximum`."
+    },
+    {
+      "title": "Create it at the maximum",
+      "text": "Then create Pod greedy with the **largest CPU and memory** the LimitRange allows, set as **both** requests and limits. The Pod must be **Running**."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-config", "kind": "value" },
+    { "label": "Namespace", "value": "cobalt", "kind": "resource" },
+    { "label": "LimitRange", "value": "cobalt-limits", "kind": "resource" },
+    { "label": "Pod 1", "value": "plain", "kind": "resource" },
+    { "label": "Pod 2", "value": "greedy", "kind": "resource" },
+    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Refused CPU", "value": "800m", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/8/defaults.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/8/rejected.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- limitrange\"; kubectl -n cobalt get limitrange cobalt-limits -o jsonpath='{.spec.limits[0]}{\"\\n\"}'\necho \"--- plain resources\"; kubectl -n cobalt get pod plain -o jsonpath='{.spec.containers[0].resources}{\"\\n\"}'\necho \"--- defaults.txt\"; cat -A /opt/course/8/defaults.txt; echo\necho \"--- rejected.txt\"; cat /opt/course/8/rejected.txt; echo \"maximum lines: $(grep -c 'maximum cpu usage per Container is 500m' /opt/course/8/rejected.txt)\"\necho \"--- greedy resources\"; kubectl -n cobalt get pod greedy -o jsonpath='{.spec.containers[0].resources}{\"\\n\"}'\necho \"--- pods\"; kubectl -n cobalt get pods",
+  "passCriteria": [
+    "limitrange: unchanged, default 200m/256Mi, defaultRequest 100m/128Mi, max 500m/512Mi, min 50m/64Mi",
+    "plain resources: {\"limits\":{\"cpu\":\"200m\",\"memory\":\"256Mi\"},\"requests\":{\"cpu\":\"100m\",\"memory\":\"128Mi\"}}",
+    "defaults.txt: {\"cpu\":\"100m\",\"memory\":\"128Mi\"} with or without a trailing $, nothing else",
+    "rejected.txt: an Error from server (Forbidden) line containing 'maximum cpu usage per Container is 500m, but limit is 800m'; maximum lines: 1",
+    "greedy resources: {\"limits\":{\"cpu\":\"500m\",\"memory\":\"512Mi\"},\"requests\":{\"cpu\":\"500m\",\"memory\":\"512Mi\"}}",
+    "pods: plain and greedy both 1/1 Running"
+  ],
+  "method": "A LimitRange is an admission plugin that does two things to every new container in its namespace: it fills in missing requests (defaultRequest) and limits (default), and it refuses values outside min and max. So read it with describe, create a bare Pod to see the mutation, provoke the max check with a value above it and capture stderr, then create the Pod at exactly the max. Remember Pod validation runs too: a request above its (defaulted) limit fails with a different message.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-config\nk config set-context --current --namespace=cobalt",
+      "explain": "Switch context and make cobalt the default namespace; a LimitRange only acts in its own namespace, so a Pod created in default would receive nothing."
+    },
+    {
+      "cmd": "k describe limitrange cobalt-limits",
+      "explain": "The table shows Min, Max, Default Request and Default Limit per resource for type Container. These four numbers are everything the task is about."
+    },
+    {
+      "cmd": "k run plain --image=nginx:1.27-alpine\nk get pod plain -o jsonpath='{.spec.containers[0].resources.requests}{\"\\n\"}' | tee /opt/course/8/defaults.txt",
+      "explain": "The Pod is created with no resources; the LimitRanger admission plugin silently adds requests 100m/128Mi and limits 200m/256Mi. jsonpath prints the requests map exactly in the shape asked for; tee writes the file and shows it."
+    },
+    {
+      "cmd": "k run greedy --image=nginx:1.27-alpine $do > /opt/course/8/greedy.yaml\nvim /opt/course/8/greedy.yaml",
+      "explain": "kubectl run no longer has --requests/--limits flags, so generate the manifest and set the block in vim:\n    resources:\n      requests:\n        cpu: 800m\n      limits:\n        cpu: 800m\nSetting both matters: a request of 800m alone would be checked against the defaulted limit of 200m and fail with 'must be less than or equal to cpu limit', which never mentions maximum."
+    },
+    {
+      "cmd": "k apply -f /opt/course/8/greedy.yaml 2> /opt/course/8/rejected.txt; cat /opt/course/8/rejected.txt",
+      "explain": "The API server answers Forbidden: maximum cpu usage per Container is 500m, but limit is 800m. kubectl prints errors on stderr, so 2> captures the message and a plain > would leave the file empty."
+    },
+    {
+      "cmd": "vim /opt/course/8/greedy.yaml\nk apply -f /opt/course/8/greedy.yaml\nk get pods",
+      "explain": "Change the block to cpu: 500m and memory: 512Mi under both requests and limits, the Max column of the LimitRange, and apply. Both Pods show Running; k get pod greedy -o jsonpath='{.spec.containers[0].resources}' confirms nothing was mutated this time because every value was given."
+    }
+  ],
+  "lessons": [
+    "A LimitRange mutates silently: default fills missing limits, defaultRequest fills missing requests; k get pod -o jsonpath shows what was added.",
+    "Max and min are checked against both requests and limits, per container, at admission; the error says 'maximum cpu usage per Container is ...'.",
+    "A request above its (defaulted) limit fails Pod validation with 'must be less than or equal to cpu limit', not the LimitRange max message.",
+    "kubectl errors go to stderr: capture them with 2> file.",
+    "kubectl run has no --requests/--limits flags any more; use $do to generate YAML and add the resources block."
+  ],
+  "commonMistakes": [
+    "Creating the Pods in default, where there is no LimitRange, so defaults.txt is empty and greedy is accepted at 800m.",
+    "Setting only requests.cpu: 800m, getting 'must be less than or equal to cpu limit of 200m' and no word maximum in the file.",
+    "Redirecting with > instead of 2>, so rejected.txt is empty.",
+    "Writing the whole resources map (with limits) or a hand-typed line to defaults.txt instead of the requests jsonpath output.",
+    "Typing a resources block as a sibling of the container instead of inside it, so the apply fails or the field is ignored.",
+    "Trying to patch Pod greedy from 800m to 500m after it was refused: nothing exists yet, fix the file and apply again.",
+    "Misspelling jasonpath or leaving a quote open and getting the > continuation prompt."
+  ]
+}

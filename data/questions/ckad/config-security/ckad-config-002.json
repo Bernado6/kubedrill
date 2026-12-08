@@ -1,0 +1,134 @@
+{
+  "id": "ckad-config-002",
+  "exam": "CKAD",
+  "domain": "Configuration and Security",
+  "topic": "Secrets as files and decoding without the newline trap",
+  "set": 2,
+  "taskInSet": 2,
+  "weightPercent": 6,
+  "capMinutes": 8,
+  "kind": "output-file",
+  "context": "k8s-config",
+  "namespace": "argon",
+  "tags": [
+    "secret",
+    "from-literal",
+    "volume",
+    "items",
+    "secretKeyRef",
+    "base64",
+    "newline",
+    "cat-A",
+    "wc-c",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "secret-volume-items-and-path",
+    "base64-decode-keeps-embedded-newline",
+    "template-change-triggers-rollout"
+  ],
+  "setup": "kubectl config use-context k8s-config\nkubectl create ns argon 2>/dev/null\nkubectl label ns argon ckad=practice --overwrite\nkubectl -n argon delete secret db-creds api-token --ignore-not-found\nkubectl -n argon delete deploy worker --ignore-not-found\nmkdir -p /opt/course/2\nrm -f /opt/course/2/token.txt /opt/course/2/pass.txt\nkubectl apply -f - <<'YAML'\napiVersion: v1\nkind: Secret\nmetadata:\n  name: api-token\n  namespace: argon\ntype: Opaque\ndata:\n  token: dG9rLTdmM2E5Cg==\nYAML\nkubectl -n argon create deploy worker --image=busybox:1.36 -- sleep 86400\nkubectl -n argon rollout status deploy worker --timeout=180s\nclear && echo \"Set 2 Task 2 ready. Start your timer.\"",
+  "situation": "Namespace argon holds Secret api-token with an API token that another team created from a shell. The database login does **not exist as a Secret yet**. Deployment worker runs **one busybox Pod** that must read the database password **from a file** and the username **from the environment**.",
+  "requirements": [
+    {
+      "title": "Create the database Secret",
+      "text": "Create a generic Secret named db-creds in argon with **two keys** given as literals: `username` with value `app` and `password` with value `S3cure!`.",
+      "warn": "The values must be stored **exactly**, with no trailing newline."
+    },
+    {
+      "title": "Mount only the password",
+      "text": "Change Deployment worker so that Secret db-creds is mounted at `/etc/creds` and **only** the key `password` appears there, as the file `/etc/creds/db.pass`. Also expose the key `username` of db-creds as the environment variable `DB_USER`.",
+      "warn": "`/etc/creds` **must not** contain files named `username` or `password`. Keep the image and the `sleep 86400` command."
+    },
+    {
+      "title": "Decode the token",
+      "text": "Write the decoded value of key `token` of Secret api-token to the file /opt/course/2/token.txt **without any trailing newline**. The file must contain exactly the nine characters `tok-7f3a9`, so **exactly 9 bytes: `wc -c` prints 9**."
+    },
+    {
+      "title": "Prove the mount",
+      "text": "Write the output of `kubectl exec deploy/worker -- cat /etc/creds/db.pass` to the file /opt/course/2/pass.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-config", "kind": "value" },
+    { "label": "Namespace", "value": "argon", "kind": "resource" },
+    { "label": "Deployment", "value": "worker", "kind": "resource" },
+    { "label": "Secret 1", "value": "db-creds", "kind": "resource" },
+    { "label": "Literal 1", "value": "username=app", "kind": "value" },
+    { "label": "Literal 2", "value": "password=S3cure!", "kind": "value" },
+    { "label": "Secret 2", "value": "api-token", "kind": "resource" },
+    { "label": "Mount path", "value": "/etc/creds", "kind": "value" },
+    { "label": "File in Pod", "value": "/etc/creds/db.pass", "kind": "value" },
+    { "label": "Env var", "value": "DB_USER", "kind": "value" },
+    { "label": "Image", "value": "busybox:1.36", "kind": "value" },
+    { "label": "Token file", "value": "/opt/course/2/token.txt", "kind": "path" },
+    { "label": "Password file", "value": "/opt/course/2/pass.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- db-creds type and data\"; kubectl -n argon get secret db-creds -o jsonpath='{.type} {.data.username} {.data.password}{\"\\n\"}'\necho \"--- db-creds password decoded\"; kubectl -n argon get secret db-creds -o jsonpath='{.data.password}' | base64 -d | cat -A; echo\necho \"--- volumes\"; kubectl -n argon get deploy worker -o jsonpath='{.spec.template.spec.volumes}{\"\\n\"}'\necho \"--- volumeMounts\"; kubectl -n argon get deploy worker -o jsonpath='{.spec.template.spec.containers[0].volumeMounts}{\"\\n\"}'\necho \"--- env\"; kubectl -n argon get deploy worker -o jsonpath='{.spec.template.spec.containers[0].env}{\"\\n\"}'\necho \"--- image command ready\"; kubectl -n argon get deploy worker -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].command} {.status.readyReplicas}/{.spec.replicas}{\"\\n\"}'\necho \"--- ls /etc/creds in pod\"; kubectl -n argon exec deploy/worker -- ls /etc/creds\necho \"--- db.pass live\"; kubectl -n argon exec deploy/worker -- cat /etc/creds/db.pass; echo\necho \"--- DB_USER live\"; kubectl -n argon exec deploy/worker -- printenv DB_USER\necho \"--- token.txt\"; cat -A /opt/course/2/token.txt; echo\necho \"--- token.txt bytes\"; wc -c < /opt/course/2/token.txt\necho \"--- pass.txt\"; cat -A /opt/course/2/pass.txt; echo\necho \"--- pass.txt bytes\"; wc -c < /opt/course/2/pass.txt",
+  "passCriteria": [
+    "db-creds type and data: Opaque YXBw UzNjdXJlIQ== (base64 of app and S3cure! with no newline)",
+    "db-creds password decoded: S3cure! with no $ after it",
+    "volumes: one entry with \"secret\":{\"defaultMode\":420,\"items\":[{\"key\":\"password\",\"path\":\"db.pass\"}],\"secretName\":\"db-creds\"} (the volume name is free)",
+    "volumeMounts: one entry with \"mountPath\":\"/etc/creds\" and the same volume name",
+    "env: [{\"name\":\"DB_USER\",\"valueFrom\":{\"secretKeyRef\":{\"key\":\"username\",\"name\":\"db-creds\"}}}]",
+    "image command ready: busybox:1.36 [\"sleep\",\"86400\"] 1/1",
+    "ls /etc/creds in pod: db.pass and nothing else",
+    "db.pass live: S3cure!",
+    "DB_USER live: app",
+    "token.txt: tok-7f3a9 with no $ after it; token.txt bytes: 9",
+    "pass.txt: S3cure! with no $ after it; pass.txt bytes: 7 (the Secret value has no newline, so cat adds none)"
+  ],
+  "method": "Build the Secret you own with --from-literal, which stores the value byte for byte with no newline; quote a value with ! in single quotes so the interactive shell does not expand it. Read the Secret you did not create before touching anything: k get secret <name> -o yaml shows the real key names, and decoding a value shows whether a newline was baked in when it was created from a shell. A Secret volume mounts every key as a file unless items narrows it to chosen keys, each with its own path (file name); a single key for the environment uses env with valueFrom.secretKeyRef. Both live in the Pod template, so do them in one k edit and wait for the rollout before you exec. For the answer files, base64 -d returns exactly the stored bytes, including any newline, so strip it with tr -d '\\n' and prove the shape with cat -A and wc -c.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-config\nk config set-context --current --namespace=argon",
+      "explain": "Switch context and default to argon so the Secrets and the Deployment are found without -n on every command."
+    },
+    {
+      "cmd": "k create secret generic db-creds --from-literal=username=app --from-literal=password='S3cure!'\nk get secret db-creds -o jsonpath='{.data.password}' | base64 -d | cat -A; echo",
+      "explain": "--from-literal stores exactly the characters after the = with no newline, which is why the task can demand exact values. The single quotes around S3cure! matter: in an interactive bash ! starts history expansion and an unquoted or double-quoted value gives 'event not found' or a changed password. The read-back shows S3cure! with no $, proving no newline was stored."
+    },
+    {
+      "cmd": "k get secret api-token -o yaml | yq .data\nk get secret api-token -o jsonpath='{.data.token}' | base64 -d | cat -A; echo",
+      "explain": "Confirm the exact key name (token) before referencing it. The decoded token shows tok-7f3a9$: the $ from cat -A proves the stored value ends in a newline because it was created with echo, which appends one. That newline is what the task wants stripped."
+    },
+    {
+      "cmd": "k get secret api-token -o jsonpath='{.data.token}' | base64 -d | tr -d '\\n' > /opt/course/2/token.txt\ncat -A /opt/course/2/token.txt; echo\nwc -c < /opt/course/2/token.txt",
+      "explain": "base64 -d gives back the bytes as stored, newline included; tr -d '\\n' removes it before the redirect. cat -A must show tok-7f3a9 with no $ and wc -c must print 9, exactly the rule in the task. Do not use echo or printf '%s\\n' to write the file, both would add a newline back and wc -c would print 10."
+    },
+    {
+      "cmd": "k edit deploy worker",
+      "explain": "Add three things in the Pod template in one pass. Under spec.template.spec:\n      volumes:\n      - name: creds\n        secret:\n          secretName: db-creds\n          items:\n          - key: password\n            path: db.pass\nUnder the container:\n        volumeMounts:\n        - name: creds\n          mountPath: /etc/creds\n        env:\n        - name: DB_USER\n          valueFrom:\n            secretKeyRef:\n              name: db-creds\n              key: username\nitems limits the volume to the password key and path renames the file to db.pass; without items both username and password would appear as files. k edit on the live object avoids the resourceVersion conflict of re-applying saved YAML. Saving triggers a new rollout because the template changed."
+    },
+    {
+      "cmd": "k rollout status deploy worker\nk exec deploy/worker -- ls /etc/creds\nk exec deploy/worker -- printenv DB_USER",
+      "explain": "Wait for the new Pod, then prove the mount from inside it: ls must show only db.pass, and DB_USER must print app. Checking inside the Pod catches a wrong key name (CreateContainerConfigError) or a forgotten items block immediately."
+    },
+    {
+      "cmd": "k exec deploy/worker -- cat /etc/creds/db.pass > /opt/course/2/pass.txt\ncat -A /opt/course/2/pass.txt; echo\nwc -c < /opt/course/2/pass.txt",
+      "explain": "cat runs in the Pod; the > is handled by the node shell, so the file lands on the node as required. The password was created with --from-literal, so it has no newline and cat -A shows S3cure! with no $, wc -c prints 7. The trailing echo only tidies the terminal prompt, it does not touch the file."
+    }
+  ],
+  "lessons": [
+    "--from-literal stores the value byte for byte with no newline; echo value | base64 adds one. Quote values containing ! in single quotes.",
+    "Secret volume: items with key and path mounts chosen keys under chosen file names; no items means every key becomes a file.",
+    "One key into the environment is env with valueFrom.secretKeyRef; a renamed env var can never come from envFrom.",
+    "base64 -d returns exactly the stored bytes. A value created with echo carries a newline; tr -d '\\n' strips it, cat -A and wc -c prove it (9 bytes, no $).",
+    "Read the Secret keys before writing the template: a typo in a key name is only reported when the Pod starts.",
+    "Volume, mount and env all live in the Pod template; one k edit, one rollout, then k rollout status before any k exec.",
+    "Capture Pod output with k exec ... > file on the node, never by retyping the value."
+  ],
+  "commonMistakes": [
+    "Working in default because the namespace was never set, so the Secret lands in default and the Pod fails with CreateContainerConfigError: secret not found.",
+    "Typing --from-literal=password=S3cure! unquoted or in double quotes, so bash history expansion fires on ! and the stored password is wrong or the command aborts.",
+    "Building db-creds with echo ... | base64 in a YAML file, which bakes a newline into the value, so db.pass and pass.txt end in $.",
+    "Mounting the Secret without items, so /etc/creds shows username and password files and db.pass does not exist.",
+    "Writing the file name under key instead of path, or forgetting that mountPath is the directory and path is the file inside it.",
+    "Decoding with base64 -d straight into the file and leaving the baked-in newline, so cat -A shows tok-7f3a9$ and wc -c prints 10.",
+    "Fixing the newline by retyping the token with echo -n, which works only until a typo; take the value from the cluster and strip it with tr.",
+    "Applying a saved get -o yaml of the Deployment after a change (resourceVersion Conflict), then deleting and recreating worker and losing time.",
+    "Running k exec before the rollout finished, so the old Pod without the volume answers with 'No such file or directory' and an empty pass.txt is written.",
+    "Leaving the single quote open on tr -d '\\n (the > prompt), then pasting commands into a half-finished one."
+  ]
+}

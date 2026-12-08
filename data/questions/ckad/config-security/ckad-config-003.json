@@ -1,0 +1,127 @@
+{
+  "id": "ckad-config-003",
+  "exam": "CKAD",
+  "domain": "Configuration and Security",
+  "topic": "ServiceAccount, Role, RoleBinding and auth can-i",
+  "set": 2,
+  "taskInSet": 3,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-config",
+  "namespace": "krypton",
+  "tags": [
+    "serviceaccount",
+    "rbac",
+    "role",
+    "rolebinding",
+    "auth-can-i",
+    "impersonation",
+    "automountServiceAccountToken",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "role-rules-are-per-resource-set",
+    "rolebinding-subject-serviceaccount-namespace",
+    "auth-can-i-with-impersonation",
+    "automount-serviceaccount-token"
+  ],
+  "setup": "kubectl config use-context k8s-config\nkubectl create ns krypton 2>/dev/null\nkubectl label ns krypton ckad=practice --overwrite\nkubectl -n krypton delete rolebinding pod-reader-binding --ignore-not-found\nkubectl -n krypton delete role pod-reader --ignore-not-found\nkubectl -n krypton delete sa inventory-sa --ignore-not-found\nkubectl -n krypton delete deploy inventory --ignore-not-found\nmkdir -p /opt/course/3\nrm -f /opt/course/3/can-i.txt\nkubectl -n krypton create deploy inventory --image=nginx:1.27-alpine --replicas=1\nkubectl -n krypton rollout status deploy inventory --timeout=180s\nclear && echo \"Set 2 Task 3 ready. Start your timer.\"",
+  "situation": "Deployment inventory in Namespace krypton runs with the **default ServiceAccount** and a fully mounted API token. Security wants it to run under its own identity that can **only read Pods and look up ConfigMaps**, with the token kept out of the container.",
+  "requirements": [
+    {
+      "title": "Create the RBAC objects",
+      "text": "In Namespace krypton create ServiceAccount inventory-sa, Role pod-reader allowing `get`, `list` and `watch` on `pods` and only `get` on `configmaps`, and RoleBinding pod-reader-binding that binds Role pod-reader to inventory-sa.",
+      "warn": "Grant **nothing more**: no extra verbs, no extra resources, no ClusterRole or ClusterRoleBinding."
+    },
+    {
+      "title": "Use it in the Deployment",
+      "text": "Deployment inventory must run its Pods with ServiceAccount inventory-sa and with `automountServiceAccountToken: false` set **at Pod level**, so no token volume is mounted into the container."
+    },
+    {
+      "title": "Record the permissions",
+      "text": "Write **four lines** to the file /opt/course/3/can-i.txt, in this order, each being the exact output of `kubectl auth can-i <verb> <resource> --as=system:serviceaccount:krypton:inventory-sa -n krypton`: `list pods`, `delete pods`, `get configmaps`, `list secrets`."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-config", "kind": "value" },
+    { "label": "Namespace", "value": "krypton", "kind": "resource" },
+    { "label": "Deployment", "value": "inventory", "kind": "resource" },
+    { "label": "ServiceAccount", "value": "inventory-sa", "kind": "resource" },
+    { "label": "Role", "value": "pod-reader", "kind": "resource" },
+    { "label": "RoleBinding", "value": "pod-reader-binding", "kind": "resource" },
+    { "label": "Impersonated user", "value": "system:serviceaccount:krypton:inventory-sa", "kind": "value" },
+    { "label": "Pod-level field", "value": "automountServiceAccountToken: false", "kind": "value" },
+    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Answer file", "value": "/opt/course/3/can-i.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- sa\"; kubectl -n krypton get sa inventory-sa -o jsonpath='{.metadata.name}{\"\\n\"}'\necho \"--- role rules\"; kubectl -n krypton get role pod-reader -o jsonpath='{range .rules[*]}{.resources} {.verbs}{\"\\n\"}{end}'\necho \"--- rolebinding\"; kubectl -n krypton get rolebinding pod-reader-binding -o jsonpath='{.roleRef.kind}/{.roleRef.name} -> {range .subjects[*]}{.kind}/{.namespace}/{.name}{end}{\"\\n\"}'\necho \"--- deployment sa automount\"; kubectl -n krypton get deploy inventory -o jsonpath='{.spec.template.spec.serviceAccountName} {.spec.template.spec.automountServiceAccountToken}{\"\\n\"}'\necho \"--- pod sa automount mounts\"; kubectl -n krypton get pods -l app=inventory -o jsonpath='{range .items[*]}{.spec.serviceAccountName} {.spec.automountServiceAccountToken} {.spec.containers[0].volumeMounts}{\"\\n\"}{end}'\necho \"--- ready\"; kubectl -n krypton get deploy inventory -o jsonpath='{.status.readyReplicas}/{.spec.replicas}{\"\\n\"}'\necho \"--- can-i live\"; for q in \"list pods\" \"delete pods\" \"get configmaps\" \"list secrets\"; do kubectl auth can-i $q --as=system:serviceaccount:krypton:inventory-sa -n krypton; done\necho \"--- can-i.txt\"; cat -A /opt/course/3/can-i.txt",
+  "passCriteria": [
+    "sa: inventory-sa",
+    "role rules: two lines, [\"pods\"] [\"get\",\"list\",\"watch\"] and [\"configmaps\"] [\"get\"] (order of the two rules is free; configmaps must not have list or watch)",
+    "rolebinding: Role/pod-reader -> ServiceAccount/krypton/inventory-sa",
+    "deployment sa automount: inventory-sa false",
+    "pod sa automount mounts: one line, inventory-sa false and an empty mount list (no kube-api-access volume)",
+    "ready: 1/1",
+    "can-i live: yes, no, yes, no",
+    "can-i.txt: yes$ no$ yes$ no$ in that order, four lines"
+  ],
+  "method": "RBAC is three objects: who (ServiceAccount), what (Role with rules) and the link (RoleBinding). A rule applies all its verbs to all its resources, so pods with get/list/watch and configmaps with get only must be two rules; k create role produces one rule, so generate it with $do and add the second rule before applying. Then point the Pod template at the ServiceAccount and switch off the token mount at Pod level. Verify as the ServiceAccount itself with k auth can-i --as=system:serviceaccount:<ns>:<name> -n <ns>, and redirect those exact outputs into the answer file.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-config\nk config set-context --current --namespace=krypton",
+      "explain": "Switch context and default to krypton. Role and RoleBinding are namespaced, and a RoleBinding in the wrong namespace grants nothing where it matters."
+    },
+    {
+      "cmd": "k create sa inventory-sa",
+      "explain": "The identity the Pods will run as. Creating it first lets the RoleBinding and the Deployment reference an existing name."
+    },
+    {
+      "cmd": "k create role pod-reader --verb=get,list,watch --resource=pods $do > /opt/course/3/role.yaml\nvim /opt/course/3/role.yaml",
+      "explain": "k create role builds one rule from its flags: adding --resource=configmaps to the same command would give configmaps get, list and watch too, which over-grants. Generate the pods rule with $do, then append a second rule under rules: in vim:\n- apiGroups:\n  - \"\"\n  resources:\n  - configmaps\n  verbs:\n  - get\nSave with :wq. Alternative without vim: create the role live, then k patch role pod-reader --type=json -p '[{\"op\":\"add\",\"path\":\"/rules/-\",\"value\":{\"apiGroups\":[\"\"],\"resources\":[\"configmaps\"],\"verbs\":[\"get\"]}}]'."
+    },
+    {
+      "cmd": "k apply -f /opt/course/3/role.yaml\nk describe role pod-reader",
+      "explain": "describe prints a table of Resources and Verbs per rule, the quickest way to see that configmaps has only get and pods has get, list, watch."
+    },
+    {
+      "cmd": "k create rolebinding pod-reader-binding --role=pod-reader --serviceaccount=krypton:inventory-sa",
+      "explain": "--role (not --clusterrole) keeps it a namespaced Role. --serviceaccount takes namespace:name; without the namespace prefix kubectl rejects it, and a wrong namespace binds a ServiceAccount that does not exist."
+    },
+    {
+      "cmd": "k auth can-i list pods --as=system:serviceaccount:krypton:inventory-sa -n krypton\nk auth can-i delete pods --as=system:serviceaccount:krypton:inventory-sa -n krypton",
+      "explain": "Check the binding before touching the Deployment. The impersonated name for a ServiceAccount is always system:serviceaccount:<namespace>:<name>, and -n says which namespace the question is about. Expect yes then no."
+    },
+    {
+      "cmd": "k set sa deploy inventory inventory-sa\nk patch deploy inventory -p '{\"spec\":{\"template\":{\"spec\":{\"automountServiceAccountToken\":false}}}}'\nk rollout status deploy inventory",
+      "explain": "k set sa writes spec.template.spec.serviceAccountName. The merge patch adds automountServiceAccountToken: false next to it at Pod level, the field the task names; placing it on the container is an unknown field. Each command is a template change and a rollout, so wait before checking the Pod. k edit deploy inventory with both lines added by hand does the same in a single rollout."
+    },
+    {
+      "cmd": "k get pods -l app=inventory -o jsonpath='{.items[0].spec.serviceAccountName} {.items[0].spec.automountServiceAccountToken} {.items[0].spec.containers[0].volumeMounts}{\"\\n\"}'",
+      "explain": "Proves the new Pod runs as inventory-sa with automount false and no kube-api-access volume mount, which is what the grader reads."
+    },
+    {
+      "cmd": "for q in \"list pods\" \"delete pods\" \"get configmaps\" \"list secrets\"; do k auth can-i $q --as=system:serviceaccount:krypton:inventory-sa -n krypton; done > /opt/course/3/can-i.txt\ncat -A /opt/course/3/can-i.txt",
+      "explain": "The loop runs the four checks in the required order and the redirect applies to the whole loop, so one file holds four lines. k auth can-i prints yes or no on stdout even though no also returns exit code 1. cat -A must show yes$ no$ yes$ no$. Four separate commands with > for the first and >> for the rest work too."
+    }
+  ],
+  "lessons": [
+    "One Role rule applies every verb to every resource in it; different verb sets per resource means separate rules.",
+    "k create role builds a single rule: generate with $do and add the second rule, or k patch the live Role, before binding.",
+    "RoleBinding subjects for a ServiceAccount need namespace:name; the impersonation form is system:serviceaccount:<ns>:<name>.",
+    "k auth can-i --as ... -n <ns> is the fastest proof of RBAC; run it before and after changing the workload.",
+    "automountServiceAccountToken sits in the Pod spec (spec.template.spec in a Deployment), not in the container.",
+    "k set sa and k patch change the Pod template and start a rollout; wait with k rollout status before reading the Pod."
+  ],
+  "commonMistakes": [
+    "Creating the Role or RoleBinding in default because the namespace was never set, so every can-i answers no.",
+    "Putting pods and configmaps in one k create role command, which gives configmaps list and watch as well, so get configmaps is yes but the rule set is wrong.",
+    "Using --as=inventory-sa or --as=krypton:inventory-sa instead of system:serviceaccount:krypton:inventory-sa, so every answer is no.",
+    "Leaving -n off k auth can-i, which asks about the current context namespace rather than krypton when the two differ.",
+    "Setting automountServiceAccountToken on the container, which the API rejects as an unknown field, or on the ServiceAccount, which is not what the task asked.",
+    "Applying a saved get -o yaml of the Deployment after k set sa changed it (resourceVersion Conflict), then deleting and recreating inventory.",
+    "Checking only the RoleBinding or only the Role instead of asking can-i, so a wrong subject namespace goes unnoticed.",
+    "Writing yes and no by hand or in the wrong order, or using > for every line and keeping only the last answer in the file."
+  ]
+}

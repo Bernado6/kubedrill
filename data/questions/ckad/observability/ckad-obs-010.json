@@ -1,0 +1,109 @@
+{
+  "id": "ckad-obs-010",
+  "exam": "CKAD",
+  "domain": "Observability and Maintenance",
+  "topic": "Autoscale a Deployment with an HPA and read its targets",
+  "set": 10,
+  "taskInSet": 5,
+  "weightPercent": 6,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-obs",
+  "namespace": "vinson",
+  "tags": [
+    "hpa",
+    "autoscale",
+    "metrics-server",
+    "requests",
+    "apiVersion",
+    "explain",
+    "output-file"
+  ],
+  "requires": { "metricsServer": true },
+  "concepts": [
+    "horizontal-pod-autoscaler-v2",
+    "requests-and-scheduling",
+    "kubectl-api-resources-and-explain"
+  ],
+  "setup": "kubectl config use-context k8s-obs\nkubectl create ns vinson\nkubectl label ns vinson ckad=practice\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: shop\n  namespace: vinson\n  labels:\n    app: shop\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: shop\n  template:\n    metadata:\n      labels:\n        app: shop\n    spec:\n      containers:\n      - name: shop\n        image: nginx:1.27-alpine\n        ports:\n        - containerPort: 80\n        resources:\n          requests:\n            cpu: 100m\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: shop-svc\n  namespace: vinson\nspec:\n  selector:\n    app: shop\n  ports:\n  - port: 80\n    targetPort: 80\nYAML\nkubectl -n vinson rollout status deploy shop --timeout=180s\nclear && echo \"Task 5 ready. Start your timer.\"",
+  "situation": "Deployment shop (2 replicas) and Service shop-svc run in Namespace vinson. Traffic is bursty, so the team wants the Deployment to scale on CPU. metrics-server is installed on this cluster.",
+  "requirements": [
+    {
+      "title": "Create the autoscaler",
+      "text": "Using `kubectl autoscale`, create a HorizontalPodAutoscaler named shop in Namespace vinson that scales Deployment shop on **60% average CPU utilization**, with **minimum 2** and **maximum 6** replicas.",
+      "warn": "**Do not** change the Deployment's image, replica count or resource requests."
+    },
+    {
+      "title": "Record the TARGETS column",
+      "text": "Wait until the **TARGETS** column of `kubectl get hpa shop` no longer shows `<unknown>` (allow **up to 90 seconds** after creating the HPA). Then write that column's value, **exactly as shown** including the space after the colon, as **one line** to /opt/course/10/targets.txt. Once metrics are in it reads like `cpu: 0%/60%`."
+    },
+    {
+      "title": "Record the API version",
+      "text": "Write the output of `kubectl get hpa shop -o jsonpath='{.apiVersion}'` as **one line** to /opt/course/10/apiversion.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-obs", "kind": "value" },
+    { "label": "Namespace", "value": "vinson", "kind": "resource" },
+    { "label": "Deployment", "value": "shop", "kind": "resource" },
+    { "label": "Service", "value": "shop-svc", "kind": "resource" },
+    { "label": "HPA", "value": "shop", "kind": "resource" },
+    { "label": "CPU target", "value": "60", "kind": "value" },
+    { "label": "Min replicas", "value": "2", "kind": "value" },
+    { "label": "Max replicas", "value": "6", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/10/targets.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/10/apiversion.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- hpa table\"; kubectl -n vinson get hpa shop\necho \"--- hpa spec\"; kubectl -n vinson get hpa shop -o jsonpath='apiVersion={.apiVersion} target={.spec.scaleTargetRef.kind}/{.spec.scaleTargetRef.name} min={.spec.minReplicas} max={.spec.maxReplicas} metric={.spec.metrics[0].type}/{.spec.metrics[0].resource.name} targetType={.spec.metrics[0].resource.target.type} util={.spec.metrics[0].resource.target.averageUtilization}{\"\\n\"}'\necho \"--- hpa current metric\"; kubectl -n vinson get hpa shop -o jsonpath='current={.status.currentMetrics[0].resource.current.averageUtilization}% scalingActive={.status.conditions[?(@.type==\"ScalingActive\")].status}{\"\\n\"}'\necho \"--- deployment replicas requests\"; kubectl -n vinson get deploy shop -o jsonpath='replicas={.spec.replicas} ready={.status.readyReplicas} image={.spec.template.spec.containers[0].image} requests={.spec.template.spec.containers[0].resources.requests}{\"\\n\"}'\necho \"--- targets.txt\"; cat -A /opt/course/10/targets.txt\necho \"--- apiversion.txt\"; cat -A /opt/course/10/apiversion.txt",
+  "passCriteria": [
+    "hpa table: one row shop, REFERENCE Deployment/shop, TARGETS cpu: N%/60% (not <unknown>), MINPODS 2, MAXPODS 6, REPLICAS 2",
+    "hpa spec: apiVersion=autoscaling/v2 target=Deployment/shop min=2 max=6 metric=Resource/cpu targetType=Utilization util=60",
+    "hpa current metric: current=<small number>% (idle nginx, usually 0 or 1) scalingActive=True",
+    "deployment replicas requests: replicas=2 ready=2 image=nginx:1.27-alpine requests={\"cpu\":\"100m\"} (unchanged)",
+    "targets.txt: cpu: N%/60%$ with the same N as the hpa table row at check time; never <unknown>/60%",
+    "apiversion.txt: autoscaling/v2$"
+  ],
+  "method": "An HPA on CPU utilization compares live usage from metrics-server with the containers' CPU requests, so two things must be true before TARGETS shows a number: every container has resources.requests.cpu, and metrics-server has scraped the Pods at least once (15 to 60 seconds). k autoscale builds the whole object in one line and names it after the target. Watch k get hpa until <unknown> turns into cpu: N%/60%, copy that cell exactly, then ask the API server which version it serves instead of guessing: kubectl requests the cluster's preferred version, autoscaling/v2, no matter how the object was created.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-obs\nk config set-context --current --namespace=vinson\nk get deploy shop -o jsonpath='{.spec.template.spec.containers[0].resources}{\"\\n\"}'",
+      "explain": "Context and namespace first so the HPA lands next to its Deployment; an HPA in the wrong namespace cannot find its target and reports FailedGetScale. The jsonpath confirms requests.cpu=100m is set: without a request the utilization percentage cannot be computed and TARGETS would stay <unknown> for ever."
+    },
+    {
+      "cmd": "k autoscale deploy shop --cpu-percent=60 --min=2 --max=6",
+      "explain": "One command creates the whole HorizontalPodAutoscaler: scaleTargetRef Deployment/shop, minReplicas 2, maxReplicas 6, and a Resource metric cpu with target type Utilization and averageUtilization 60. The HPA takes the target's name, shop, unless you pass --name. On kubectl 1.36 the object is created as autoscaling/v2."
+    },
+    {
+      "cmd": "k get hpa shop -w",
+      "explain": "The first rows show TARGETS <unknown>/60%: metrics-server has not yet reported usage for these Pods. After 15 to 60 seconds the row changes to cpu: 0%/60% (idle nginx against a 100m request). Ctrl-C when it does. If it is still <unknown> after 90 seconds, k describe hpa shop shows the condition (ScalingActive False with a FailedGetResourceMetric or missing-request message) that tells you which of the two prerequisites is missing."
+    },
+    {
+      "cmd": "echo 'cpu: 0%/60%' > /opt/course/10/targets.txt\ncat -A /opt/course/10/targets.txt",
+      "explain": "Copy the cell exactly as the table shows it, including the space after the colon; replace 0 with whatever percentage you saw. The quotes keep the shell from treating % or the space specially; cat -A shows the single trailing $ and no stray characters."
+    },
+    {
+      "cmd": "k get hpa shop -o jsonpath='{.apiVersion}{\"\\n\"}' > /opt/course/10/apiversion.txt\ncat -A /opt/course/10/apiversion.txt",
+      "explain": "The server stores one HPA and serves it in whichever version the client asks for; kubectl asks for the preferred version, autoscaling/v2, so the file reads autoscaling/v2. The {\"\\n\"} appends the newline that bare jsonpath output lacks, so the file ends cleanly."
+    },
+    {
+      "cmd": "k explain hpa.spec.metrics.resource.target",
+      "explain": "Optional, for understanding: the v2 shape has metrics[].resource.target with type, averageUtilization, averageValue and value. autoscaling/v1 only knew targetCPUUtilizationPercentage, which is why old v1 manifests look so different from what k get hpa -o yaml shows you now."
+    }
+  ],
+  "lessons": [
+    "k autoscale deploy <name> --cpu-percent=N --min=a --max=b is the one-liner; the HPA is named after the target unless --name is given.",
+    "Utilization targets divide usage by resources.requests, so every container needs a CPU request or TARGETS stays <unknown> and ScalingActive is False.",
+    "<unknown> for the first 15 to 60 seconds is normal: metrics-server has not scraped yet. Wait, do not delete and recreate.",
+    "In autoscaling/v2 the TARGETS cell reads cpu: current%/target%, with a space after the colon; copy it as shown.",
+    "The cluster decides the served version: k get -o jsonpath='{.apiVersion}' and k api-resources say autoscaling/v2 in 1.36; k explain hpa.spec.metrics shows the v2 field names."
+  ],
+  "commonMistakes": [
+    "Writing <unknown>/60% to targets.txt because you did not wait for metrics, or writing 0%/60% without the cpu: prefix.",
+    "Misspelling the flag as --cpu=60 or --cpu-utilization=60; it is --cpu-percent.",
+    "Forgetting --min, so minReplicas defaults to 1 and the check fails on min=2.",
+    "Creating the HPA in default because the namespace was never set, so it reports FailedGetScale and stays <unknown>.",
+    "Writing autoscaling/v1 or autoscaling/v2beta2 from memory instead of reading the apiVersion from the cluster.",
+    "Redirecting bare jsonpath output to the file without a trailing newline, so cat -A shows no $ at the end.",
+    "Deleting and recreating the HPA when TARGETS is still <unknown>, which restarts the metrics wait from zero."
+  ]
+}

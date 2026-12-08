@@ -1,0 +1,107 @@
+{
+  "id": "ckad-obs-009",
+  "exam": "CKAD",
+  "domain": "Observability and Maintenance",
+  "topic": "kubectl debug with an ephemeral container to find the real listening port",
+  "set": 10,
+  "taskInSet": 4,
+  "weightPercent": 5,
+  "capMinutes": 5,
+  "kind": "investigate",
+  "context": "k8s-obs",
+  "namespace": "rainier",
+  "tags": [
+    "debug",
+    "ephemeral-container",
+    "target",
+    "netstat",
+    "service",
+    "endpoints",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "ephemeral-containers-and-kubectl-debug",
+    "shared-process-and-network-namespace",
+    "service-port-vs-targetport-vs-containerport"
+  ],
+  "setup": "kubectl config use-context k8s-obs\nkubectl create ns rainier\nkubectl label ns rainier ckad=practice\nkubectl apply -f - <<'YAML'\napiVersion: v1\nkind: Pod\nmetadata:\n  name: vault-agent\n  namespace: rainier\n  labels:\n    app: vault-agent\nspec:\n  containers:\n  - name: app\n    image: registry.k8s.io/e2e-test-images/agnhost:2.47\n    args: [\"netexec\", \"--http-port=9090\", \"--udp-port=9091\"]\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: vault-svc\n  namespace: rainier\nspec:\n  selector:\n    app: vault-agent\n  ports:\n  - port: 8080\n    targetPort: 8080\nYAML\nkubectl -n rainier wait --for=condition=Ready pod/vault-agent --timeout=120s\nclear && echo \"Task 4 ready. Start your timer.\"",
+  "situation": "Pod vault-agent in Namespace rainier is **Running** and Ready, yet every request through Service vault-svc gets **connection refused**. The team prefers not to `kubectl exec` into production containers and the Pod must not be restarted, so diagnose it from the side with an **ephemeral debug container**. This task is **diagnosis only**: another team will apply the fix.",
+  "requirements": [
+    {
+      "title": "Attach a debug container",
+      "text": "Add an **ephemeral container** named debugger with image `busybox:1.36` to Pod vault-agent, **targeting** container app so that it shares its process namespace. The ephemeral container must still be visible in the Pod spec when you finish.",
+      "warn": "**Do not** delete, recreate or restart Pod vault-agent."
+    },
+    {
+      "title": "Find the real port",
+      "text": "From inside debugger, find the **TCP port** the app process is actually listening on. Write it, **the number only**, to /opt/course/9/port.txt."
+    },
+    {
+      "title": "State the root cause",
+      "text": "Write **one line** to /opt/course/9/cause.txt in exactly the form `targetPort=<Service targetPort> listening=<real port>`, for example `targetPort=1111 listening=2222`.",
+      "warn": "**Do not** change Service vault-svc; the task is diagnosis only."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-obs", "kind": "value" },
+    { "label": "Namespace", "value": "rainier", "kind": "resource" },
+    { "label": "Pod", "value": "vault-agent", "kind": "resource" },
+    { "label": "Target container", "value": "app", "kind": "resource" },
+    { "label": "Ephemeral container", "value": "debugger", "kind": "resource" },
+    { "label": "Debug image", "value": "busybox:1.36", "kind": "value" },
+    { "label": "Service", "value": "vault-svc", "kind": "resource" },
+    { "label": "File 1", "value": "/opt/course/9/port.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/9/cause.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- pod phase restarts\"; kubectl -n rainier get pod vault-agent -o jsonpath='{.status.phase} restarts={.status.containerStatuses[0].restartCount} started={.status.startTime}{\"\\n\"}'\necho \"--- ephemeral container names\"; kubectl -n rainier get pod vault-agent -o jsonpath='{.spec.ephemeralContainers[*].name}{\"\\n\"}'\necho \"--- ephemeral container spec\"; kubectl -n rainier get pod vault-agent -o jsonpath='{range .spec.ephemeralContainers[*]}{.name}{\"\\t\"}{.image}{\"\\t\"}target={.targetContainerName}{\"\\n\"}{end}'\necho \"--- ephemeral container status\"; kubectl -n rainier get pod vault-agent -o jsonpath='{range .status.ephemeralContainerStatuses[*]}{.name}{\"\\t\"}{.state}{\"\\n\"}{end}'\necho \"--- port.txt\"; cat -A /opt/course/9/port.txt\necho \"--- cause.txt\"; cat -A /opt/course/9/cause.txt\necho \"--- service untouched\"; kubectl -n rainier get svc vault-svc -o jsonpath='{.spec.type} {.spec.ports[0].port} {.spec.ports[0].targetPort}{\"\\n\"}'\necho \"--- real port answers\"; kubectl -n rainier run tmp-check --rm -i --restart=Never --image=busybox:1.36 -- wget -qO- -T 3 http://$(kubectl -n rainier get pod vault-agent -o jsonpath='{.status.podIP}'):$(cat /opt/course/9/port.txt)/healthz 2>&1 | tail -1",
+  "passCriteria": [
+    "pod phase restarts: Running restarts=0 (startTime unchanged, Pod not recreated)",
+    "ephemeral container names: debugger (possibly alongside other names if you tried more than once)",
+    "ephemeral container spec: debugger busybox:1.36 target=app",
+    "ephemeral container status: debugger with a state (running or terminated, either is fine)",
+    "port.txt: 9090$",
+    "cause.txt: targetPort=8080 listening=9090$",
+    "service untouched: ClusterIP 8080 8080",
+    "real port answers: ok (the Pod IP answers on the port written in port.txt)"
+  ],
+  "method": "An ephemeral container is a sidecar injected into a running Pod without restarting it. It shares the Pod's network namespace always, and the target container's process namespace when --target is given, so from inside it you see the app's sockets and processes as if you were in the app container. Use it to observe what the app really does (listening port, process args, files via /proc/<pid>/root), then compare with what the Service expects and state the mismatch precisely.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-obs\nk config set-context --current --namespace=rainier\nk get pod vault-agent -o wide; k get ep vault-svc",
+      "explain": "Context and namespace. The Pod is Running and Ready and the endpoints show <ip>:8080, so selection works; the port must be wrong. The Pod has no readiness probe, so Ready says nothing about the port."
+    },
+    {
+      "cmd": "k debug -it vault-agent --image=busybox:1.36 --target=app -c debugger -- sh",
+      "explain": "Adds an ephemeral container named debugger (-c sets the name; without it kubectl invents debugger-xxxxx). --target=app joins the process namespace of container app, so ps and /proc show the app's processes; the network namespace is shared Pod-wide anyway. -it gives an interactive shell."
+    },
+    {
+      "cmd": "netstat -tln\nps\nwget -qO- localhost:9090/healthz\nexit",
+      "explain": "Inside the debugger: netstat -tln lists listening TCP sockets, 0.0.0.0:9090, not 8080. ps shows '/agnhost netexec --http-port=9090 --udp-port=9091' as PID 1 thanks to --target. wget against localhost:9090 returns ok, confirming the port. exit leaves the ephemeral container terminated but still in the Pod spec, which is what the checker looks for."
+    },
+    {
+      "cmd": "echo 9090 > /opt/course/9/port.txt\ncat -A /opt/course/9/port.txt",
+      "explain": "The number only, one line. cat -A shows the trailing $ and no stray spaces."
+    },
+    {
+      "cmd": "k get svc vault-svc -o jsonpath='{.spec.ports[0].targetPort}{\"\\n\"}'\necho 'targetPort=8080 listening=9090' > /opt/course/9/cause.txt\ncat -A /opt/course/9/cause.txt",
+      "explain": "Read the Service's targetPort from the object rather than from memory, then write the mismatch in the prescribed shape: what the Service forwards to versus what the process listens on. Leave the Service alone; the task grades the diagnosis, not a fix."
+    }
+  ],
+  "lessons": [
+    "k debug -it <pod> --image=... --target=<container> -c <name> adds a named ephemeral container; it stays in the Pod spec after it exits and cannot be removed.",
+    "--target shares the process namespace: ps and /proc/1 show the app; the network namespace is shared by every container in the Pod anyway.",
+    "Running and Ready without a readiness probe says nothing about whether the app listens where the Service expects.",
+    "netstat -tln (or wget localhost:<port>) inside the Pod's network namespace is the direct way to find the real port.",
+    "A diagnosis answer names both sides of the mismatch: what the Service targets and what the app does."
+  ],
+  "commonMistakes": [
+    "Deleting and recreating the Pod, which loses the ephemeral container and resets startTime.",
+    "Forgetting --target, so ps shows only the debug shell and you conclude nothing is running.",
+    "Forgetting -c debugger and ending up with an ephemeral container named debugger-abcde, which fails the name check.",
+    "Editing the Service targetPort although the task is diagnosis only.",
+    "Writing '0.0.0.0:9090' or 'tcp 9090' into port.txt instead of the bare number, or swapping the two values in cause.txt.",
+    "Running wget vault-svc:8080 on the node; Service names only resolve inside Pods.",
+    "Working in default because the namespace was never set."
+  ]
+}

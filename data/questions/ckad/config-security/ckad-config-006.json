@@ -1,0 +1,121 @@
+{
+  "id": "ckad-config-006",
+  "exam": "CKAD",
+  "domain": "Configuration and Security",
+  "topic": "Hardened Deployment with Pod and container SecurityContext",
+  "set": 7,
+  "taskInSet": 1,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-config",
+  "namespace": "lithium",
+  "tags": [
+    "securityContext",
+    "runAsUser",
+    "fsGroup",
+    "capabilities",
+    "readOnlyRootFilesystem",
+    "emptyDir",
+    "deployment",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "pod-level-vs-container-level-securitycontext",
+    "linux-capabilities-drop-all-add-one",
+    "read-only-root-filesystem-needs-writable-mounts"
+  ],
+  "setup": "kubectl config use-context k8s-config\nkubectl create ns lithium 2>/dev/null\nkubectl label ns lithium ckad=practice --overwrite\nkubectl -n lithium delete deploy hardened-web --ignore-not-found\nclear && echo \"Task 1 ready. Start your timer.\"",
+  "situation": "The security team wants a small static file server in Namespace lithium that runs **without root, without extra privileges and on a read-only root filesystem**. Nothing exists yet.",
+  "requirements": [
+    {
+      "title": "Create the Deployment",
+      "text": "Create a Deployment named hardened-web in Namespace lithium with **1 replica**, image `busybox:1.36`, a container named web that runs the command `httpd -f -p 8080 -h /www` and exposes containerPort `8080`."
+    },
+    {
+      "title": "Pod-level identity",
+      "text": "The Pod must run as user `1000`, group `3000`, with filesystem group `2000` (`runAsUser`, `runAsGroup`, `fsGroup` at **Pod level**)."
+    },
+    {
+      "title": "Container-level hardening",
+      "text": "The container web must set `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true`, **drop all** capabilities and **add only** `NET_BIND_SERVICE`."
+    },
+    {
+      "title": "Writable web root",
+      "text": "Mount an `emptyDir` volume named www at /www so the server has a writable document root. The Pod must be **Running and Ready with 0 restarts**.",
+      "warn": "**Do not** relax any security field to make the container start."
+    },
+    {
+      "title": "Record the identity",
+      "text": "Run `id` **inside the running container** and write its output, unchanged, to /opt/course/6/id.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-config", "kind": "value" },
+    { "label": "Namespace", "value": "lithium", "kind": "resource" },
+    { "label": "Deployment", "value": "hardened-web", "kind": "resource" },
+    { "label": "Container", "value": "web", "kind": "resource" },
+    { "label": "Volume", "value": "www", "kind": "resource" },
+    { "label": "Image", "value": "busybox:1.36", "kind": "value" },
+    { "label": "Command", "value": "httpd -f -p 8080 -h /www", "kind": "value" },
+    { "label": "Mount path", "value": "/www", "kind": "value" },
+    { "label": "Capability", "value": "NET_BIND_SERVICE", "kind": "value" },
+    { "label": "File", "value": "/opt/course/6/id.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- deployment\"; kubectl -n lithium get deploy hardened-web -o jsonpath='{.spec.replicas} {.spec.template.spec.containers[0].name} {.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].command} {.spec.template.spec.containers[0].args} {.spec.template.spec.containers[0].ports[0].containerPort}{\"\\n\"}'\necho \"--- pod securityContext\"; kubectl -n lithium get deploy hardened-web -o jsonpath='{.spec.template.spec.securityContext}{\"\\n\"}'\necho \"--- container securityContext\"; kubectl -n lithium get deploy hardened-web -o jsonpath='{.spec.template.spec.containers[0].securityContext}{\"\\n\"}'\necho \"--- volume and mount\"; kubectl -n lithium get deploy hardened-web -o jsonpath='{.spec.template.spec.volumes} {.spec.template.spec.containers[0].volumeMounts}{\"\\n\"}'\necho \"--- deployment status\"; kubectl -n lithium get deploy hardened-web -o jsonpath='ready={.status.readyReplicas} available={.status.availableReplicas}{\"\\n\"}'\necho \"--- pods\"; kubectl -n lithium get pods\necho \"--- id inside container\"; kubectl -n lithium exec deploy/hardened-web -- id\necho \"--- id.txt\"; cat -A /opt/course/6/id.txt\necho \"--- read-only root, writable /www\"; kubectl -n lithium exec deploy/hardened-web -- sh -c 'touch /etc/probe 2>&1; touch /www/probe && echo www-writable'",
+  "passCriteria": [
+    "deployment: 1 web busybox:1.36 [\"httpd\",\"-f\",\"-p\",\"8080\",\"-h\",\"/www\"] (command or args, either column) 8080",
+    "pod securityContext: {\"fsGroup\":2000,\"runAsGroup\":3000,\"runAsUser\":1000}",
+    "container securityContext: contains \"allowPrivilegeEscalation\":false, \"capabilities\":{\"add\":[\"NET_BIND_SERVICE\"],\"drop\":[\"ALL\"]} and \"readOnlyRootFilesystem\":true",
+    "volume and mount: a volume named www with emptyDir, and a volumeMount of www at /www",
+    "deployment status: ready=1 available=1",
+    "pods: one hardened-web Pod, 1/1 Running, RESTARTS 0",
+    "id inside container: uid=1000 gid=3000 groups=2000,3000 (group order may differ)",
+    "id.txt: the same line as above ending in $, no uid names in parentheses",
+    "read-only root, writable /www: touch: /etc/probe: Read-only file system, then www-writable"
+  ],
+  "method": "Generate the Deployment with kubectl create and dry-run, then add two securityContext blocks in vim: identity fields (runAsUser, runAsGroup, fsGroup) go at Pod level under spec.template.spec, privilege fields (allowPrivilegeEscalation, readOnlyRootFilesystem, capabilities) go under the container. A read-only root filesystem means every path the process writes to needs a volume, so mount an emptyDir where the app works. Apply, wait for the rollout, then prove the identity with k exec ... -- id, not with id on the node.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-config\nk config set-context --current --namespace=lithium",
+      "explain": "Switch to the task context and make lithium the default namespace, so the Deployment and every exec land in the right place."
+    },
+    {
+      "cmd": "k create deploy hardened-web --image=busybox:1.36 --port=8080 $do -- httpd -f -p 8080 -h /www > /opt/course/6/deploy.yaml",
+      "explain": "Dry-run generates a complete Deployment manifest. Everything after -- becomes the container's command, --port=8080 adds the containerPort. The container is named after the image (busybox), so it must be renamed in the next step."
+    },
+    {
+      "cmd": "vim /opt/course/6/deploy.yaml",
+      "explain": "Rename the container to web and add the two securityContext blocks plus the volume. Pod level is a sibling of containers; container level sits next to image:\n    spec:\n      securityContext:\n        runAsUser: 1000\n        runAsGroup: 3000\n        fsGroup: 2000\n      volumes:\n      - name: www\n        emptyDir: {}\n      containers:\n      - name: web\n        image: busybox:1.36\n        command: [\"httpd\", \"-f\", \"-p\", \"8080\", \"-h\", \"/www\"]\n        ports:\n        - containerPort: 8080\n        securityContext:\n          allowPrivilegeEscalation: false\n          readOnlyRootFilesystem: true\n          capabilities:\n            drop: [\"ALL\"]\n            add: [\"NET_BIND_SERVICE\"]\n        volumeMounts:\n        - name: www\n          mountPath: /www\nfsGroup only exists at Pod level and readOnlyRootFilesystem only at container level; putting either in the wrong block is rejected as an unknown field."
+    },
+    {
+      "cmd": "k apply -f /opt/course/6/deploy.yaml\nk rollout status deploy hardened-web\nk get pods",
+      "explain": "Create the Deployment and wait for 1/1 Ready. If the Pod is in CrashLoopBackOff, k logs shows httpd: can't change directory to '/www': the emptyDir mount is missing or the mountPath is misspelt. With a read-only root the directory cannot be created by the process, it has to be a volume."
+    },
+    {
+      "cmd": "k exec deploy/hardened-web -- id > /opt/course/6/id.txt\ncat /opt/course/6/id.txt",
+      "explain": "deploy/<name> picks the Deployment's Pod without typing its random suffix. id runs inside the container and prints uid=1000 gid=3000 groups=2000,3000: runAsUser, runAsGroup and the fsGroup as a supplementary group. The redirect is read by the node shell, so the file lands on the node."
+    },
+    {
+      "cmd": "k exec deploy/hardened-web -- touch /etc/probe",
+      "explain": "Optional proof that the root filesystem is read-only: touch fails with Read-only file system. The same touch under /www succeeds because the emptyDir is writable."
+    }
+  ],
+  "lessons": [
+    "runAsUser, runAsGroup and fsGroup belong at Pod level; allowPrivilegeEscalation, readOnlyRootFilesystem and capabilities belong at container level. runAsUser and runAsNonRoot are allowed at both.",
+    "readOnlyRootFilesystem: true means every path the process writes or needs to exist must be an emptyDir mount; otherwise the container crashes at startup.",
+    "Capabilities are a list: drop: [\"ALL\"] then add: [\"NET_BIND_SERVICE\"], without the CAP_ prefix.",
+    "Prove identity inside the container with k exec ... -- id; id on the node prints the node user, not the Pod user.",
+    "On a Deployment the template is mutable, so k edit deploy is fine; on a bare Pod securityContext is immutable and needs k replace --force."
+  ],
+  "commonMistakes": [
+    "Forgetting -n / set-context, so the Deployment is created in default and the check shows NotFound in lithium.",
+    "Putting fsGroup under the container or readOnlyRootFilesystem at Pod level: the apply fails with an unknown field error.",
+    "Leaving out the /www emptyDir, then relaxing readOnlyRootFilesystem to make the crash go away instead of adding the mount.",
+    "Running id on the node and writing uid=1000(bernado) to id.txt instead of the container's output.",
+    "Writing drop: ALL as a plain string instead of a list, which fails validation.",
+    "Fixing a wrong field by applying a stale get -o yaml copy and hitting a resourceVersion Conflict; use k edit deploy or re-apply the file you wrote.",
+    "Unclosed quote in the command list or a missing colon after securityContext, so vim saves a file kubectl cannot parse."
+  ]
+}

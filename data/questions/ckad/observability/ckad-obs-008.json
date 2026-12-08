@@ -1,0 +1,118 @@
+{
+  "id": "ckad-obs-008",
+  "exam": "CKAD",
+  "domain": "Observability and Maintenance",
+  "topic": "Pods stuck before the process starts: ContainerCreating and CreateContainerConfigError",
+  "set": 10,
+  "taskInSet": 3,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "fix-the-broken-thing",
+  "context": "k8s-obs",
+  "namespace": "matterhorn",
+  "tags": [
+    "debugging",
+    "containercreating",
+    "createcontainerconfigerror",
+    "events",
+    "configmap",
+    "secret",
+    "volumes",
+    "env",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "pod-status-triage",
+    "describe-events-logs-triage",
+    "configmap-and-secret-references"
+  ],
+  "setup": "kubectl config use-context k8s-obs\nkubectl create ns matterhorn\nkubectl label ns matterhorn ckad=practice\nkubectl -n matterhorn create configmap uploader-conf --from-literal=settings.yml='max_upload_mb: 50'\nkubectl -n matterhorn create secret generic smtp-creds --from-literal=password=S3cret-smtp\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: uploader\n  namespace: matterhorn\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: uploader\n  template:\n    metadata:\n      labels:\n        app: uploader\n    spec:\n      volumes:\n      - name: config\n        configMap:\n          name: uploader-config\n          items:\n          - key: settings.yaml\n            path: settings.yaml\n      containers:\n      - name: uploader\n        image: nginx:1.27-alpine\n        ports:\n        - containerPort: 80\n        volumeMounts:\n        - name: config\n          mountPath: /etc/app\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: notifier\n  namespace: matterhorn\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: notifier\n  template:\n    metadata:\n      labels:\n        app: notifier\n    spec:\n      containers:\n      - name: notifier\n        image: busybox:1.36\n        command: [\"sh\", \"-c\", \"echo notifier up; while true; do sleep 3600; done\"]\n        env:\n        - name: SMTP_PASSWORD\n          valueFrom:\n            secretKeyRef:\n              name: smtp-credentials\n              key: password\nYAML\nsleep 10\nclear && echo \"Task 3 ready. Start your timer.\"",
+  "situation": "Two Deployments in Namespace matterhorn have never started a container: the Pod of uploader sits in **ContainerCreating** and the Pod of notifier shows **CreateContainerConfigError**. The ConfigMap and the Secret they need **already exist** in the Namespace, under slightly different names than the Deployments expect.",
+  "requirements": [
+    {
+      "title": "Record the waiting reasons",
+      "text": "Before fixing anything, write /opt/course/8/reasons.txt with **two lines**, `uploader=<reason>` then `notifier=<reason>`. For uploader, `<reason>` is the **REASON** of the Warning event shown by `kubectl describe pod` (or `kubectl get events`) that explains why the volume cannot be set up. For notifier, `<reason>` is the value of `{.status.containerStatuses[0].state.waiting.reason}` of its Pod."
+    },
+    {
+      "title": "Fix Deployment uploader",
+      "text": "Fix Deployment uploader so its Pod starts, using the ConfigMap that **already exists** in matterhorn: both the ConfigMap **name** and the **key** referenced by the volume must match it, and the key must appear as a file under /etc/app.",
+      "warn": "**Do not** create, rename or edit any ConfigMap or Secret, and **do not** remove the volume or its mount."
+    },
+    {
+      "title": "Fix Deployment notifier",
+      "text": "Fix Deployment notifier so its Pod starts. Environment variable `SMTP_PASSWORD` must still be read from key `password` of the Secret that **already exists** in matterhorn.",
+      "warn": "**Do not** create, rename or edit any Secret, and **do not** replace the `valueFrom` reference with a literal value."
+    },
+    {
+      "title": "Both Available",
+      "text": "Both Deployments must report condition **Available** `True`, **1/1** Ready, and their Pods **0 restarts**."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-obs", "kind": "value" },
+    { "label": "Namespace", "value": "matterhorn", "kind": "resource" },
+    { "label": "Deployment 1", "value": "uploader", "kind": "resource" },
+    { "label": "Deployment 2", "value": "notifier", "kind": "resource" },
+    { "label": "Existing ConfigMap", "value": "uploader-conf", "kind": "resource" },
+    { "label": "Existing Secret", "value": "smtp-creds", "kind": "resource" },
+    { "label": "Mount path", "value": "/etc/app", "kind": "value" },
+    { "label": "Env var", "value": "SMTP_PASSWORD", "kind": "value" },
+    { "label": "Secret key", "value": "password", "kind": "value" },
+    { "label": "File", "value": "/opt/course/8/reasons.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- reasons.txt\"; cat -A /opt/course/8/reasons.txt\necho \"--- deployments\"; kubectl -n matterhorn get deploy -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}replicas={.spec.replicas}{\"\\t\"}ready={.status.readyReplicas}{\"\\t\"}available={.status.conditions[?(@.type==\"Available\")].status}{\"\\n\"}{end}'\necho \"--- pods name phase ready restarts\"; kubectl -n matterhorn get pods -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.status.phase}{\"\\t\"}{.status.conditions[?(@.type==\"Ready\")].status}{\"\\t\"}{.status.containerStatuses[0].restartCount}{\"\\n\"}{end}'\necho \"--- uploader volume\"; kubectl -n matterhorn get deploy uploader -o jsonpath='cm={.spec.template.spec.volumes[0].configMap.name} items={.spec.template.spec.volumes[0].configMap.items} mount={.spec.template.spec.containers[0].volumeMounts[0].mountPath}{\"\\n\"}'\necho \"--- uploader mounted files\"; kubectl -n matterhorn exec deploy/uploader -- sh -c 'ls /etc/app; cat /etc/app/*' 2>&1; echo\necho \"--- notifier env\"; kubectl -n matterhorn get deploy notifier -o jsonpath='{.spec.template.spec.containers[0].env[0].name} secret={.spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef.name} key={.spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef.key}{\"\\n\"}'\necho \"--- notifier env value\"; kubectl -n matterhorn exec deploy/notifier -- sh -c 'echo $SMTP_PASSWORD' 2>&1\necho \"--- configmaps and secrets\"; kubectl -n matterhorn get cm,secret --no-headers | awk '{print $1}'",
+  "passCriteria": [
+    "reasons.txt: uploader=FailedMount$ then notifier=CreateContainerConfigError$",
+    "deployments: uploader replicas=1 ready=1 available=True and notifier replicas=1 ready=1 available=True",
+    "pods: exactly two rows, both Running True 0",
+    "uploader volume: cm=uploader-conf, items either empty or containing key settings.yml, mount=/etc/app",
+    "uploader mounted files: one file name (settings.yaml or settings.yml) then max_upload_mb: 50",
+    "notifier env: SMTP_PASSWORD secret=smtp-creds key=password",
+    "notifier env value: S3cret-smtp",
+    "configmaps and secrets: only configmap/kube-root-ca.crt, configmap/uploader-conf and secret/smtp-creds (nothing created)"
+  ],
+  "method": "Both Pods are stuck before the process runs, so logs are empty and the answer is in status and Events. ContainerCreating that never ends means the kubelet cannot finish setting up volumes or the image: the Warning event FailedMount names the exact object or key it looked for. CreateContainerConfigError means the kubelet could not assemble the container's config, nearly always an env or envFrom reference to a missing Secret, ConfigMap or key; here the reason is in containerStatuses[].state.waiting.reason and the STATUS column, while the event reason is only Failed. In both cases compare the referenced name and key character by character with what k get cm/secret shows, then fix the Deployment template, never the Pod and never by creating a look-alike object. Record the reasons before the fix makes them disappear.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-obs\nk config set-context --current --namespace=matterhorn\nk get pods",
+      "explain": "Context and namespace, then one listing: uploader ContainerCreating, notifier CreateContainerConfigError. Neither container has ever run, so k logs returns nothing useful for either."
+    },
+    {
+      "cmd": "k describe pod -l app=uploader | tail -6\nk get pod -l app=notifier -o jsonpath='{.items[0].status.containerStatuses[0].state.waiting}{\"\\n\"}'",
+      "explain": "The uploader Events show Warning FailedMount: 'MountVolume.SetUp failed for volume \"config\" : configmap \"uploader-config\" not found'. The notifier waiting state prints {\"message\":\"secret \\\"smtp-credentials\\\" not found\",\"reason\":\"CreateContainerConfigError\"}; its event reason is just Failed, which is why the task points you at the waiting reason instead."
+    },
+    {
+      "cmd": "printf 'uploader=FailedMount\\nnotifier=CreateContainerConfigError\\n' > /opt/course/8/reasons.txt\ncat -A /opt/course/8/reasons.txt",
+      "explain": "Write the evidence before fixing; once the Pods run, the old events age out and the waiting state is gone. printf gives exactly two lines in the prescribed key=value shape."
+    },
+    {
+      "cmd": "k get cm uploader-conf -o jsonpath='{.data}{\"\\n\"}'\nk edit deploy uploader",
+      "explain": "The existing ConfigMap is uploader-conf with the single key settings.yml; the Deployment asks for uploader-config and key settings.yaml. In the editor change volumes[0].configMap.name to uploader-conf and items[0].key to settings.yml (or delete the items block so every key is mounted). Fixing only the name produces a second FailedMount, 'configmap references non-existent config key: settings.yaml', so check both."
+    },
+    {
+      "cmd": "k get secret smtp-creds -o jsonpath='{.data}{\"\\n\"}'\nk edit deploy notifier",
+      "explain": "The Secret is smtp-creds and does have a password key, so only the name is wrong. Change env[0].valueFrom.secretKeyRef.name to smtp-creds and leave key: password. Creating a Secret named smtp-credentials would also start the Pod but violates the task."
+    },
+    {
+      "cmd": "k get pods\nk get deploy\nk exec deploy/uploader -- cat /etc/app/settings.yaml\nk exec deploy/notifier -- sh -c 'echo $SMTP_PASSWORD'",
+      "explain": "Both Pods Running 1/1 with 0 restarts and both Deployments 1/1 READY with Available True. The two exec commands prove the real objects are wired in: the file content from the ConfigMap and the password from the Secret."
+    }
+  ],
+  "lessons": [
+    "ContainerCreating that never ends = volume or image setup failing; the Events REASON FailedMount and its message name the exact object or key the kubelet looked for.",
+    "CreateContainerConfigError = an env or envFrom reference to a missing Secret, ConfigMap or key; read it from containerStatuses[].state.waiting.reason, the event reason is only Failed.",
+    "Both happen before the process starts, so logs are empty: go to describe and status, not logs.",
+    "Check the name and the key: k get cm/secret <name> -o jsonpath='{.data}' shows the real keys; a near-miss name often hides a near-miss key.",
+    "Fix the Deployment template with k edit deploy; never create a look-alike object to satisfy a typo and never edit the Pod."
+  ],
+  "commonMistakes": [
+    "Creating ConfigMap uploader-config or Secret smtp-credentials instead of pointing the Deployment at the existing objects.",
+    "Fixing the ConfigMap name but not the key, so the Pod stays in ContainerCreating with a new FailedMount message.",
+    "Writing the STATUS word ContainerCreating for uploader, or the event reason Failed for notifier, instead of the sources the task names.",
+    "Running k logs on a Pod that never started and finding nothing, instead of reading Events and status.",
+    "Editing the Pod instead of the Deployment; the ReplicaSet recreates it unchanged.",
+    "Working in default because the namespace was never set.",
+    "Applying a saved get -o yaml copy and hitting a resourceVersion Conflict."
+  ]
+}

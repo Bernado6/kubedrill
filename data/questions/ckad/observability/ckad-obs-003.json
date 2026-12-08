@@ -1,0 +1,106 @@
+{
+  "id": "ckad-obs-003",
+  "exam": "CKAD",
+  "domain": "Observability and Maintenance",
+  "topic": "Container logs: named container, grep to file, previous crashed instance",
+  "set": 5,
+  "taskInSet": 3,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "output-file",
+  "context": "k8s-obs",
+  "namespace": "kilimanjaro",
+  "tags": [
+    "logs",
+    "multi-container",
+    "previous",
+    "grep",
+    "exit-code",
+    "lastState",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "kubectl-logs-flags",
+    "container-restart-and-last-state",
+    "default-container-annotation"
+  ],
+  "setup": "kubectl config use-context k8s-obs\nkubectl create ns kilimanjaro\nkubectl label ns kilimanjaro ckad=practice\nkubectl apply -f - <<'YAML'\napiVersion: v1\nkind: Pod\nmetadata:\n  name: shipping\n  namespace: kilimanjaro\n  labels:\n    app: shipping\n  annotations:\n    kubectl.kubernetes.io/default-container: web\nspec:\n  containers:\n  - name: web\n    image: nginx:1.27-alpine\n    ports:\n    - containerPort: 80\n  - name: worker\n    image: busybox:1.36\n    command: [\"sh\", \"-c\", \"i=0; while true; do i=$((i+1)); echo \\\"$(date +%T) level=INFO req=$i\\\"; [ $((i%7)) -eq 0 ] && echo \\\"level=ERROR code=E42 req=$i\\\"; sleep 1; done\"]\n---\napiVersion: v1\nkind: Pod\nmetadata:\n  name: importer\n  namespace: kilimanjaro\n  labels:\n    app: importer\nspec:\n  volumes:\n  - name: state\n    emptyDir: {}\n  containers:\n  - name: importer\n    image: busybox:1.36\n    volumeMounts:\n    - name: state\n      mountPath: /state\n    command: [\"sh\", \"-c\", \"if [ ! -f /state/once ]; then touch /state/once; echo 'boot: loading schema'; echo 'boot: applying migrations'; echo 'FATAL: migration 0042_add_index failed: relation orders does not exist'; exit 3; fi; echo 'boot: recovered, serving'; while true; do sleep 3600; done\"]\nYAML\nkubectl -n kilimanjaro wait --for=condition=Ready pod/shipping --timeout=120s\nkubectl -n kilimanjaro wait --for=condition=Ready pod/importer --timeout=120s\nclear && echo \"Task 3 ready. Start your timer.\"",
+  "situation": "Namespace kilimanjaro has two Pods. Pod shipping has two containers; its container worker logs one line per second and an **error line now and then**. Pod importer **crashed once** after start and has been running fine since its restart; the on-call engineer needs the crash details.",
+  "requirements": [
+    {
+      "title": "Extract the error lines",
+      "text": "Write **all** log lines of container worker in Pod shipping that contain `level=ERROR`, **those lines only, nothing else, in their original order**, to /opt/course/3/errors.txt."
+    },
+    {
+      "title": "Find the crash message",
+      "text": "From the logs of the **crashed** (previous) instance of the container in Pod importer, write the single line that starts with `FATAL`, **that line exactly and nothing else**, to /opt/course/3/fatal.txt."
+    },
+    {
+      "title": "Record the exit code",
+      "text": "Write the **exit code** the crashed instance of Pod importer terminated with, **the number only**, to /opt/course/3/exitcode.txt.",
+      "warn": "**Do not delete or restart** either Pod; a restart destroys the evidence."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-obs", "kind": "value" },
+    { "label": "Namespace", "value": "kilimanjaro", "kind": "resource" },
+    { "label": "Pod 1", "value": "shipping", "kind": "resource" },
+    { "label": "Container", "value": "worker", "kind": "resource" },
+    { "label": "Pod 2", "value": "importer", "kind": "resource" },
+    { "label": "Pattern", "value": "level=ERROR", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/3/errors.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/3/fatal.txt", "kind": "path" },
+    { "label": "File 3", "value": "/opt/course/3/exitcode.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- pods restarts\"; kubectl -n kilimanjaro get pods shipping importer -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.status.containerStatuses[*].restartCount}{\"\\n\"}{end}'\necho \"--- errors.txt lines / non-ERROR lines\"; wc -l < /opt/course/3/errors.txt; grep -vc 'level=ERROR' /opt/course/3/errors.txt\necho \"--- errors.txt first line\"; head -1 /opt/course/3/errors.txt | cat -A\necho \"--- errors.txt order\"; awk -F'req=' 'NR>1 && $2!=prev+7 {bad=1} {prev=$2} END {print (bad ? \"ORDER BROKEN\" : \"order ok\")}' /opt/course/3/errors.txt\necho \"--- fatal.txt\"; cat -A /opt/course/3/fatal.txt; wc -l < /opt/course/3/fatal.txt\necho \"--- live previous FATAL\"; kubectl -n kilimanjaro logs importer --previous | grep '^FATAL'\necho \"--- exitcode.txt\"; cat -A /opt/course/3/exitcode.txt\necho \"--- live exit code\"; kubectl -n kilimanjaro get pod importer -o jsonpath='{.status.containerStatuses[0].lastState.terminated.exitCode}{\"\\n\"}'",
+  "passCriteria": [
+    "pods restarts: shipping 0 0 and importer 1 (Pods not recreated)",
+    "errors.txt: at least 1 line, and 0 non-ERROR lines",
+    "errors.txt first line: level=ERROR code=E42 req=7$",
+    "errors.txt order: order ok (req numbers climb by 7)",
+    "fatal.txt: FATAL: migration 0042_add_index failed: relation orders does not exist$ and exactly 1 line",
+    "live previous FATAL: the same line as fatal.txt",
+    "exitcode.txt: 3$",
+    "live exit code: 3, matching exitcode.txt"
+  ],
+  "method": "Logs belong to a container, not a Pod: name the container with -c whenever the Pod has more than one, or you may silently get the default container. The current instance of a restarted container knows nothing about the crash; --previous reads the terminated instance. The exit code of that instance is in describe (Last State) or in status.containerStatuses[].lastState.terminated.exitCode.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-obs\nk config set-context --current --namespace=kilimanjaro",
+      "explain": "Switch context and set the namespace so every logs command finds the Pods without -n."
+    },
+    {
+      "cmd": "k get pods\nk logs shipping -c worker | grep 'level=ERROR' > /opt/course/3/errors.txt\nhead -3 /opt/course/3/errors.txt",
+      "explain": "shipping has two containers. Without -c you get the default container web (nginx), whose logs contain no ERROR lines, so the file would be empty. grep keeps only matching lines in order; redirect on the node writes the file. Do not add --timestamps or --prefix: that would change the lines."
+    },
+    {
+      "cmd": "k describe pod importer | grep -A6 'Last State'",
+      "explain": "describe shows State: Running and Last State: Terminated, Reason: Error, Exit Code: 3. That confirms the crash happened to the previous instance and gives the exit code in one look."
+    },
+    {
+      "cmd": "k logs importer --previous | grep '^FATAL' > /opt/course/3/fatal.txt\ncat -A /opt/course/3/fatal.txt",
+      "explain": "--previous (-p) returns the logs of the terminated instance. The current instance only printed 'boot: recovered, serving', so a plain k logs importer shows no FATAL at all. grep '^FATAL' keeps exactly the one line; cat -A confirms no extra characters."
+    },
+    {
+      "cmd": "k get pod importer -o jsonpath='{.status.containerStatuses[0].lastState.terminated.exitCode}{\"\\n\"}' > /opt/course/3/exitcode.txt\ncat /opt/course/3/exitcode.txt",
+      "explain": "jsonpath prints the number alone, which is the shape asked for. Copying from describe works too, but typing it by hand risks a stray space or label."
+    }
+  ],
+  "lessons": [
+    "Multi-container Pod: always -c <container>; a default-container annotation can hand you the wrong logs silently.",
+    "A restarted container's current logs do not contain the crash; use k logs --previous.",
+    "Exit code and reason of the crashed instance: k describe pod (Last State) or jsonpath lastState.terminated.exitCode.",
+    "k logs | grep > file keeps order and shape; do not add --timestamps or --prefix when the task wants the lines as logged.",
+    "Never delete or restart a Pod you are asked to investigate: the previous instance (and its logs) disappears."
+  ],
+  "commonMistakes": [
+    "k logs shipping without -c, getting nginx access logs (or none) and an empty errors.txt.",
+    "Looking only at current logs of importer and concluding there is no FATAL line.",
+    "Deleting and recreating importer to 'reproduce', which wipes the previous instance and the exit code.",
+    "Writing 'Exit Code: 3' or 'Error' into exitcode.txt instead of the bare number.",
+    "Using grep -i ERROR, which also matches nothing extra here but would in real logs; match the exact pattern given.",
+    "Forgetting the namespace and getting 'pods shipping not found' in default.",
+    "An unclosed quote in the grep pattern leaving the shell at the > prompt."
+  ]
+}

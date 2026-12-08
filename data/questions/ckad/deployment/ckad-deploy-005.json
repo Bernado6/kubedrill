@@ -1,0 +1,119 @@
+{
+  "id": "ckad-deploy-005",
+  "exam": "CKAD",
+  "domain": "Deployment",
+  "topic": "Kustomize overlay: namePrefix, labels, replicas, image tag and a patch",
+  "set": 4,
+  "taskInSet": 5,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-deploy",
+  "namespace": "ganges",
+  "tags": [
+    "kustomize",
+    "overlay",
+    "namePrefix",
+    "labels",
+    "images",
+    "patches",
+    "apply-k",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "kustomize-base-and-overlay",
+    "kustomize-transformers-vs-patches",
+    "kustomize-names-before-prefix"
+  ],
+  "setup": "kubectl config use-context k8s-deploy\nkubectl create ns ganges\nkubectl label ns ganges ckad=practice --overwrite\nmkdir -p /opt/course/5/base\ncat > /opt/course/5/base/deployment.yaml <<'EOF'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: web\n  template:\n    metadata:\n      labels:\n        app: web\n    spec:\n      containers:\n      - name: web\n        image: nginx:1.26-alpine\n        ports:\n        - containerPort: 80\nEOF\ncat > /opt/course/5/base/service.yaml <<'EOF'\napiVersion: v1\nkind: Service\nmetadata:\n  name: web\nspec:\n  selector:\n    app: web\n  ports:\n  - port: 80\n    targetPort: 80\nEOF\ncat > /opt/course/5/base/kustomization.yaml <<'EOF'\napiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources:\n- deployment.yaml\n- service.yaml\nEOF\nkubectl kustomize /opt/course/5/base > /dev/null && echo \"base renders\"\nclear && echo \"Task 5 ready. Start your timer.\"",
+  "situation": "A Kustomize **base** for a small web app lives at /opt/course/5/base (a Deployment and a Service, both named web). A **production overlay** must be created next to it and applied to Namespace ganges **without editing the base**.",
+  "requirements": [
+    {
+      "title": "Create the overlay",
+      "text": "Create a Kustomize overlay in directory /opt/course/5/overlay that uses /opt/course/5/base and targets Namespace ganges. All resource names must get the prefix `prod-` (so the Deployment becomes prod-web and the Service prod-web).",
+      "warn": "**Do not modify** any file under /opt/course/5/base."
+    },
+    {
+      "title": "Labels and replicas",
+      "text": "The overlay must add the label `env=prod` to the Deployment, its Pod template **and** the Service, and the Service **must still select** the Pods. The Deployment must run **3 replicas**, set through the overlay (not by `kubectl scale`)."
+    },
+    {
+      "title": "Image and patch",
+      "text": "The overlay must change the image to `nginx:1.27-alpine` using the Kustomize `images` field, and use a **strategic-merge patch** file to add the environment variable `LOG_LEVEL` with value `info` to the `web` container."
+    },
+    {
+      "title": "Apply and save the render",
+      "text": "Apply the overlay with `kubectl apply -k`, and save the **rendered manifest** (the output of `kubectl kustomize /opt/course/5/overlay`) to /opt/course/5/rendered.yaml."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-deploy", "kind": "value" },
+    { "label": "Namespace", "value": "ganges", "kind": "resource" },
+    { "label": "Base", "value": "/opt/course/5/base", "kind": "path" },
+    { "label": "Overlay", "value": "/opt/course/5/overlay", "kind": "path" },
+    { "label": "Name prefix", "value": "prod-", "kind": "value" },
+    { "label": "Deployment (rendered)", "value": "prod-web", "kind": "resource" },
+    { "label": "Label", "value": "env=prod", "kind": "value" },
+    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Env var", "value": "LOG_LEVEL=info", "kind": "value" },
+    { "label": "Rendered file", "value": "/opt/course/5/rendered.yaml", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- base untouched\"; grep -n 'replicas:\\|image:\\|name: web' /opt/course/5/base/deployment.yaml; cat /opt/course/5/base/kustomization.yaml\necho \"--- overlay files\"; ls /opt/course/5/overlay\necho \"--- render: names\"; kubectl kustomize /opt/course/5/overlay | grep -c 'name: prod-web'\necho \"--- render: env=prod occurrences\"; kubectl kustomize /opt/course/5/overlay | grep -c 'env: prod'\necho \"--- render: replicas image LOG_LEVEL namespace\"; kubectl kustomize /opt/course/5/overlay | grep -E 'replicas:|image:|LOG_LEVEL|namespace:'\necho \"--- rendered.yaml matches\"; diff <(kubectl kustomize /opt/course/5/overlay) /opt/course/5/rendered.yaml && echo SAME\necho \"--- live deployment\"; kubectl -n ganges get deploy prod-web -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.spec.template.spec.containers[0].image} {.metadata.labels.env} {.spec.template.metadata.labels.env} {.spec.template.spec.containers[0].env}{\"\\n\"}'\necho \"--- live service\"; kubectl -n ganges get svc prod-web -o jsonpath='{.metadata.labels.env} {.spec.selector}{\"\\n\"}'\necho \"--- endpoints\"; kubectl -n ganges get endpointslices -l kubernetes.io/service-name=prod-web -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{\"\\n\"}{end}' | wc -l\necho \"--- stray resources\"; kubectl -n ganges get deploy,svc --no-headers | wc -l",
+  "passCriteria": [
+    "context: k8s-deploy",
+    "base untouched: replicas: 1, image: nginx:1.26-alpine, name: web; kustomization lists deployment.yaml and service.yaml only",
+    "overlay files: kustomization.yaml plus one patch file",
+    "render names: 2 (Deployment and Service both prod-web)",
+    "render env=prod occurrences: 4 or more (Deployment labels, Pod template labels, Service labels, plus selectors)",
+    "render: replicas: 3, image: nginx:1.27-alpine, LOG_LEVEL present, namespace: ganges on both resources",
+    "rendered.yaml matches: SAME",
+    "live deployment: 3 3 nginx:1.27-alpine prod prod [{\"name\":\"LOG_LEVEL\",\"value\":\"info\"}]",
+    "live service: prod followed by a selector containing \"app\":\"web\" (and env if includeSelectors was used)",
+    "endpoints: 3",
+    "stray resources: 2 (only prod-web Deployment and prod-web Service)"
+  ],
+  "method": "An overlay is a kustomization.yaml that points at the base in resources and layers transformers on top: namespace, namePrefix, labels, replicas, images. Transformers refer to resources by their ORIGINAL name (web), because the prefix is applied afterwards. Anything a transformer cannot express (an env var) goes into a strategic-merge patch, also addressed by the original name. Render with k kustomize until the output is right, then k apply -k the same directory and redirect the render to the file.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-deploy\nk config set-context --current --namespace=ganges\nmkdir -p /opt/course/5/overlay\ncat /opt/course/5/base/deployment.yaml",
+      "explain": "Context and namespace first. Create the overlay directory and read the base once: the Deployment is named web, the container is named web, the image name is nginx. Those are the names the transformers and patch must reference."
+    },
+    {
+      "cmd": "cat > /opt/course/5/overlay/kustomization.yaml <<'EOF'\napiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nnamespace: ganges\nnamePrefix: prod-\nlabels:\n- pairs:\n    env: prod\n  includeSelectors: true\nresources:\n- ../base\nreplicas:\n- name: web\n  count: 3\nimages:\n- name: nginx\n  newTag: 1.27-alpine\npatches:\n- path: patch-env.yaml\nEOF",
+      "explain": "resources points at the base directory. namespace and namePrefix rename everything. labels with includeSelectors: true adds env: prod to metadata AND to the Deployment selector, template and Service selector together, so they keep matching (the older commonLabels field does the same and still works, with a deprecation warning). replicas matches the original name web, images matches the image name nginx and swaps only the tag. patches lists the patch file."
+    },
+    {
+      "cmd": "cat > /opt/course/5/overlay/patch-env.yaml <<'EOF'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: web\nspec:\n  template:\n    spec:\n      containers:\n      - name: web\n        env:\n        - name: LOG_LEVEL\n          value: info\nEOF",
+      "explain": "A strategic-merge patch is a partial Deployment: kind, apiVersion and the original metadata.name (web, not prod-web) identify the target; the container is matched by name and the env list is merged in. Everything else in the base is kept."
+    },
+    {
+      "cmd": "k kustomize /opt/course/5/overlay",
+      "explain": "Render without applying and read the output: both names prod-web, namespace ganges, env: prod on labels and selectors, replicas 3, image nginx:1.27-alpine, the LOG_LEVEL env var. Fix the overlay until this is right; applying a broken overlay creates resources you then have to clean up."
+    },
+    {
+      "cmd": "k apply -k /opt/course/5/overlay\nk rollout status deploy prod-web\nk get endpointslices -l kubernetes.io/service-name=prod-web",
+      "explain": "apply -k renders and applies the same directory. rollout status waits for 3 Ready Pods and the endpoint slice with three addresses proves the Service selector still matches the labelled Pods."
+    },
+    {
+      "cmd": "k kustomize /opt/course/5/overlay > /opt/course/5/rendered.yaml\nhead -20 /opt/course/5/rendered.yaml",
+      "explain": "The task wants the rendered manifest, which is k kustomize output, redirected verbatim. Rendering again after the apply guarantees the file matches the overlay you actually applied."
+    }
+  ],
+  "lessons": [
+    "Overlay = kustomization.yaml with resources: [../base] plus transformers; never edit the base.",
+    "replicas, images and patches address resources by their original names; namePrefix is applied after.",
+    "images: match on the image name (nginx) and set newTag; the tag is not part of the name.",
+    "labels with includeSelectors: true (or commonLabels) keeps Service selector and Pod labels in sync; metadata-only labels would not.",
+    "Render with k kustomize first, apply -k second, redirect the render for the file."
+  ],
+  "commonMistakes": [
+    "Writing replicas: - name: prod-web (prefixed name), so the count silently does not apply and the Deployment runs 1 replica.",
+    "Patching with metadata.name: prod-web, which fails with 'no matches for Id' or does nothing.",
+    "Using images: - name: nginx:1.26-alpine (tag in the name) so the image is not replaced.",
+    "Scaling with k scale after apply instead of putting replicas in the overlay; the next apply -k would revert it.",
+    "Forgetting namespace: ganges in the overlay and relying on the context, then the rendered.yaml has no namespace and the grader's render differs.",
+    "Editing the base deployment.yaml to add the env var, breaking the 'do not modify the base' rule.",
+    "Heredoc slips: unquoted EOF with special characters, or a missing closing EOF leaving the shell waiting with >."
+  ]
+}

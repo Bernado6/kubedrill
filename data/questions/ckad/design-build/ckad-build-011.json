@@ -1,0 +1,127 @@
+{
+  "id": "ckad-build-011",
+  "exam": "CKAD",
+  "domain": "Design and Build",
+  "topic": "A failing Job: backoffLimit, exit codes and ttlSecondsAfterFinished",
+  "set": 13,
+  "taskInSet": 1,
+  "weightPercent": 6,
+  "capMinutes": 8,
+  "kind": "investigate",
+  "context": "k8s-build",
+  "namespace": "puffin",
+  "tags": [
+    "job",
+    "backoffLimit",
+    "exit-code",
+    "ttlSecondsAfterFinished",
+    "job-immutability",
+    "jsonpath",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "job-backofflimit-and-failed-condition",
+    "job-spec-immutability-recreate-dont-edit",
+    "jsonpath-literal-text-and-filters"
+  ],
+  "setup": "kubectl config use-context k8s-build\nkubectl create ns puffin 2>/dev/null\nkubectl label ns puffin ckad=practice --overwrite\nkubectl -n puffin delete job importer importer-v2 --ignore-not-found\nkubectl apply -f - <<'YAML'\napiVersion: batch/v1\nkind: Job\nmetadata:\n  name: importer\n  namespace: puffin\nspec:\n  backoffLimit: 2\n  template:\n    spec:\n      restartPolicy: Never\n      containers:\n      - name: importer\n        image: busybox:1.36\n        command: [\"sh\", \"-c\", \"echo starting; exit 3\"]\nYAML\necho \"Waiting for the Job to exhaust its retries (about 40 s)...\"\nkubectl -n puffin wait --for=condition=Failed job/importer --timeout=240s\nclear && echo \"Set 13 Task 1 ready. Start your timer.\"",
+  "situation": "Team puffin ran a one-off Job named importer in Namespace puffin last night. It **never completed** and the on-call wants to know why before a fixed version is run.",
+  "requirements": [
+    {
+      "title": "Record why it failed",
+      "text": "Write **two lines** to /opt/course/11/failure.txt: first `reason=<reason>` where `<reason>` is the Job's Failed condition reason, i.e. the value of `{.status.conditions[?(@.type==\"Failed\")].reason}`; second `exitcode=<code>` where `<code>` is the **container exit code** of any one of the failed Pods. Nothing else in the file.",
+      "warn": "Job importer and its Pods **must still exist** when you finish: do not delete them."
+    },
+    {
+      "title": "Create a corrected Job",
+      "text": "In Namespace puffin create a Job named importer-v2 with the **same spec** as importer (image `busybox:1.36`, `restartPolicy: Never`) except: the command is `sh -c 'echo importing; sleep 2'`, `backoffLimit` is `1`, and the Job and its Pods are cleaned up **120 seconds after it finishes** (`ttlSecondsAfterFinished: 120`). The Job must reach the **Complete** condition.",
+      "warn": "Job importer itself must stay **unchanged**."
+    },
+    {
+      "title": "Count its Pods",
+      "text": "Write the **number of Pods** that importer-v2 created, as a bare number on one line, to /opt/course/11/pods.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-build", "kind": "value" },
+    { "label": "Namespace", "value": "puffin", "kind": "resource" },
+    { "label": "Broken Job", "value": "importer", "kind": "resource" },
+    { "label": "New Job", "value": "importer-v2", "kind": "resource" },
+    { "label": "Image", "value": "busybox:1.36", "kind": "value" },
+    { "label": "New command", "value": "sh -c 'echo importing; sleep 2'", "kind": "value" },
+    { "label": "Reason jsonpath", "value": "{.status.conditions[?(@.type==\"Failed\")].reason}", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/11/failure.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/11/pods.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- importer: backoffLimit failed condition/reason\"; kubectl -n puffin get job importer -o jsonpath='{.spec.backoffLimit} failed={.status.failed} {.status.conditions[?(@.type==\"Failed\")].type}/{.status.conditions[?(@.type==\"Failed\")].reason}{\"\\n\"}'\necho \"--- importer command (must be the original)\"; kubectl -n puffin get job importer -o jsonpath='{.spec.template.spec.containers[0].command}{\"\\n\"}'\necho \"--- importer pods: name phase exitcode\"; kubectl -n puffin get pods -l job-name=importer --no-headers -o custom-columns='NAME:.metadata.name,PHASE:.status.phase,EXIT:.status.containerStatuses[0].state.terminated.exitCode'\necho \"--- failure.txt\"; cat -A /opt/course/11/failure.txt\necho \"--- importer-v2 spec: image restartPolicy command backoffLimit ttl\"; kubectl -n puffin get job importer-v2 -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.template.spec.restartPolicy} {.spec.template.spec.containers[0].command} {.spec.backoffLimit} ttl={.spec.ttlSecondsAfterFinished}{\"\\n\"}'\necho \"--- importer-v2 status: succeeded failed complete\"; kubectl -n puffin get job importer-v2 -o jsonpath='{.status.succeeded} failed={.status.failed} {.status.conditions[?(@.type==\"Complete\")].status}{\"\\n\"}'\necho \"--- importer-v2 pods\"; kubectl -n puffin get pods -l job-name=importer-v2 --no-headers\necho \"--- importer-v2 events (outlive the TTL)\"; kubectl -n puffin get events --field-selector involvedObject.kind=Job,involvedObject.name=importer-v2 --no-headers -o custom-columns='REASON:.reason,MESSAGE:.message'\necho \"--- pods.txt\"; cat -A /opt/course/11/pods.txt",
+  "passCriteria": [
+    "context: k8s-build",
+    "importer: 2 failed=3 Failed/BackoffLimitExceeded (untouched by the task)",
+    "importer command: [\"sh\",\"-c\",\"echo starting; exit 3\"]",
+    "importer pods: three rows, each Failed 3",
+    "failure.txt: reason=BackoffLimitExceeded$ then exitcode=3$, two lines, nothing else",
+    "importer-v2 spec: busybox:1.36 Never [\"sh\",\"-c\",\"echo importing; sleep 2\"] 1 ttl=120",
+    "importer-v2 status: 1 failed= True (or NotFound if you grade more than 120 s after completion: the TTL did its job, so judge from the events line and pods.txt)",
+    "importer-v2 pods: one Completed row (or none after the TTL)",
+    "importer-v2 events: SuccessfulCreate Created pod: importer-v2-xxxxx (exactly one) and Completed Job completed",
+    "pods.txt: 1$ (single line, just the number)"
+  ],
+  "method": "A Job with restartPolicy Never does not restart containers; it creates a new Pod per attempt, and gives up once the failed count passes backoffLimit, writing a Failed condition with reason BackoffLimitExceeded. The why lives in two places: the Job's status.conditions for the controller's verdict, and each Pod's containerStatuses[].state.terminated.exitCode for the program's own verdict. A Job's template is immutable, so the fix is always a new Job: generate it with k create job --dry-run so the command array is right, then add the control fields, rather than copying the broken Job's YAML with its status, uid and controller-uid selector.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-build\nk config set-context --current --namespace=puffin",
+      "explain": "Switch to the task's context and make puffin the default namespace, so nothing lands in app-build and the checks find what you built."
+    },
+    {
+      "cmd": "k get job importer\nk get pods -l job-name=importer\nk describe job importer | tail -n 12",
+      "explain": "COMPLETIONS 0/1 and three Pods in Error tell the story: backoffLimit 2 allows two retries, so attempt three was the last. describe ends with a Warning event BackoffLimitExceeded. The job-name label (also batch.kubernetes.io/job-name) is stamped on every Pod a Job creates, so -l job-name=importer lists exactly its Pods."
+    },
+    {
+      "cmd": "k get job importer -o jsonpath='reason={.status.conditions[?(@.type==\"Failed\")].reason}{\"\\n\"}' > /opt/course/11/failure.txt",
+      "explain": "jsonpath accepts literal text outside the braces, so reason= and the trailing newline come out of the same expression and you never nest quotes inside $(...). The filter [?(@.type==\"Failed\")] picks the right condition even though Failed is not the only one (FailureTarget is there too). Single quotes outside, double quotes inside; the file's first line is reason=BackoffLimitExceeded."
+    },
+    {
+      "cmd": "k get pods -l job-name=importer -o jsonpath='exitcode={.items[0].status.containerStatuses[0].state.terminated.exitCode}{\"\\n\"}' >> /opt/course/11/failure.txt\ncat -A /opt/course/11/failure.txt",
+      "explain": "The exit code is Pod state, not Job state: a terminated container keeps it at status.containerStatuses[0].state.terminated.exitCode. With a label selector the result is a list, hence .items[0]. The >> appends the second line; a single > here would wipe line one. cat -A shows exactly two lines ending in $."
+    },
+    {
+      "cmd": "k create job importer-v2 --image=busybox:1.36 $do -- sh -c 'echo importing; sleep 2' > /opt/course/11/job.yaml",
+      "explain": "Generate rather than copy: the generator writes a clean batch/v1 Job with restartPolicy Never and the command split into an array. $do must sit before the -- separator, everything after it is the container command. Copying k get job importer -o yaml instead drags along status, uid, resourceVersion and the controller-uid selector, and the apply fails with a selector error until all of them are stripped."
+    },
+    {
+      "cmd": "vim /opt/course/11/job.yaml",
+      "explain": "Add backoffLimit: 1 and ttlSecondsAfterFinished: 120 directly under spec, as siblings of template (not inside the Pod spec). Leave the generated restartPolicy: Never alone because the task says same spec as importer. The finished file is in the next step."
+    },
+    {
+      "cmd": "cat <<'EOF' > /opt/course/11/job.yaml\napiVersion: batch/v1\nkind: Job\nmetadata:\n  name: importer-v2\n  namespace: puffin\nspec:\n  backoffLimit: 1\n  ttlSecondsAfterFinished: 120\n  template:\n    spec:\n      restartPolicy: Never\n      containers:\n      - name: importer-v2\n        image: busybox:1.36\n        command:\n        - sh\n        - -c\n        - echo importing; sleep 2\nEOF\nk apply -f /opt/course/11/job.yaml",
+      "explain": "The complete file for reference. ttlSecondsAfterFinished counts from the moment the Job reaches Complete or Failed, then the TTL controller deletes the Job and, through garbage collection, its Pods. Apply creates the Job and the controller starts the single Pod at once."
+    },
+    {
+      "cmd": "k wait --for=condition=Complete job/importer-v2 --timeout=60s\nk get job importer-v2\nk get pods -l job-name=importer-v2",
+      "explain": "k wait blocks until the Complete condition is True, a few seconds after the sleep ends. COMPLETIONS 1/1 and one Completed Pod prove it ran once with no retry. Do the next step straight away: the 120 s TTL is already counting."
+    },
+    {
+      "cmd": "k get pods -l job-name=importer-v2 --no-headers | wc -l > /opt/course/11/pods.txt\ncat -A /opt/course/11/pods.txt",
+      "explain": "Count the Pods from the cluster rather than typing a number: --no-headers removes the title row so wc -l counts only Pods, and on Linux wc prints the bare number. The file reads 1$. Alternatively k get job importer-v2 -o jsonpath='{.status.succeeded}{\"\\n\"}' gives the same 1 because no attempt failed."
+    }
+  ],
+  "lessons": [
+    "A Job's verdict is in status.conditions (type Failed, reason BackoffLimitExceeded); the program's verdict is in each Pod's containerStatuses[].state.terminated.exitCode. Read both sides.",
+    "restartPolicy Never means one Pod per attempt, so backoffLimit N leaves N+1 failed Pods behind; OnFailure would restart in place and leave one Pod with restarts.",
+    "Job templates are immutable: never k edit the command, create a new Job with k create job $do and add the control fields.",
+    "jsonpath can carry literal text and a {\"\\n\"}: reason={.status...} writes the whole requested line in one command, no nested quoting.",
+    "ttlSecondsAfterFinished starts a countdown the moment the Job finishes; capture any evidence you need from it before the clock runs out.",
+    "> creates, >> appends: a two-line file written by two commands needs >> on the second."
+  ],
+  "commonMistakes": [
+    "Forgetting -n puffin or the set-context step, so the new Job lands in app-build and the pods.txt count comes from the wrong namespace.",
+    "Trying k edit job importer to change the command and getting 'field is immutable', then wasting minutes before creating a new Job.",
+    "Copying k get job importer -o yaml, renaming it and applying: the stale status/uid/resourceVersion and the controller-uid selector make the create fail (the stale-YAML trap in a Job costume).",
+    "Writing the Pod's phase (Failed) or the STATUS column (Error) as the exit code instead of the terminated.exitCode value 3.",
+    "Writing BackoffLimitExceeded alone, or 'reason: BackoffLimitExceeded', instead of the exact reason=... / exitcode=... shape.",
+    "Using > for the second line and overwriting the first, so failure.txt has one line.",
+    "Placing $do after the -- separator, which makes --dry-run=client part of the container command and runs a real Job you did not intend.",
+    "Dawdling after the Job completes: the 120 s TTL deletes importer-v2 and its Pod before pods.txt is written, and wc -l then counts 0."
+  ]
+}

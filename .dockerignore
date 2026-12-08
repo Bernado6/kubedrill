@@ -1,0 +1,9 @@
+node_modules
+dist
+blocks
+designs
+.git
+.github
+.claude
+.DS_Store
+*.md

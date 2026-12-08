@@ -1,0 +1,134 @@
+{
+  "id": "ckad-net-011",
+  "exam": "CKAD",
+  "domain": "Services and Networking",
+  "topic": "Ingress with TLS from a generated certificate",
+  "set": 11,
+  "taskInSet": 1,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-net",
+  "namespace": "ganymede",
+  "tags": [
+    "ingress",
+    "tls",
+    "secret",
+    "traefik",
+    "openssl",
+    "sni",
+    "curl",
+    "output-file"
+  ],
+  "requires": { "ingressController": "traefik" },
+  "concepts": [
+    "ingress-tls-block-terminates-https-with-a-secret",
+    "tls-secret-type-and-its-two-keys",
+    "sni-picks-the-certificate-host-header-picks-the-route"
+  ],
+  "setup": "kubectl config use-context k8s-net\nkubectl create ns ganymede 2>/dev/null\nkubectl label ns ganymede ckad=practice --overwrite\nkubectl -n ganymede delete ingress vault-ui --ignore-not-found\nkubectl -n ganymede delete secret vault-tls --ignore-not-found\nrm -f /opt/course/11/tls.key /opt/course/11/tls.crt /opt/course/11/https.txt /opt/course/11/type.txt /opt/course/11/subject.txt\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: vault-ui\n  namespace: ganymede\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: vault-ui\n  template:\n    metadata:\n      labels:\n        app: vault-ui\n    spec:\n      containers:\n      - name: web\n        image: nginx:1.27-alpine\n        ports:\n        - containerPort: 80\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: vault-ui\n  namespace: ganymede\nspec:\n  selector:\n    app: vault-ui\n  ports:\n  - port: 80\n    targetPort: 80\nYAML\nkubectl -n ganymede rollout status deploy vault-ui --timeout=180s\nclear && echo \"Set 11 Task 1 ready. Start your timer.\"",
+  "situation": "Namespace ganymede runs the web UI of a secrets vault (Deployment and Service vault-ui on port `80`). Security wants it reachable **only over HTTPS** on the hostname `vault.local`, terminated at the Ingress with a certificate stored in the cluster.",
+  "requirements": [
+    {
+      "title": "Generate the certificate and store it",
+      "text": "**On the node**, generate a self-signed certificate with `openssl req -x509 -newkey rsa:2048 -nodes -keyout /opt/course/11/tls.key -out /opt/course/11/tls.crt -days 30 -subj \"/CN=vault.local\"`. Create a Secret named vault-tls in Namespace ganymede **of type** `kubernetes.io/tls` from that certificate and key."
+    },
+    {
+      "title": "Create the TLS Ingress",
+      "text": "Create an Ingress named vault-ui in Namespace ganymede with `ingressClassName: traefik` for host `vault.local`. Path `/` with pathType `Prefix` **must route to** Service vault-ui port `80`. The Ingress **must have a `tls` block** for host `vault.local` that uses Secret vault-tls.",
+      "warn": "**Do not change** Deployment vault-ui or Service vault-ui."
+    },
+    {
+      "title": "Record status and Secret type",
+      "text": "**On the node**, write the output of `curl -sk -o /dev/null -w '%{http_code}' -H 'Host: vault.local' https://localhost/` to the file /opt/course/11/https.txt (a working Ingress gives `200`). Write the **type** of Secret vault-tls, **exactly as the API reports it**, to the file /opt/course/11/type.txt."
+    },
+    {
+      "title": "Prove the certificate is served",
+      "text": "**On the node**, run `openssl s_client -connect localhost:443 -servername vault.local </dev/null 2>/dev/null | openssl x509 -noout -subject` and write its **one output line** to the file /opt/course/11/subject.txt. It must read `subject=CN = vault.local`, proving Traefik serves **your** certificate and not its default one."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-net", "kind": "value" },
+    { "label": "Namespace", "value": "ganymede", "kind": "resource" },
+    { "label": "Deployment", "value": "vault-ui", "kind": "resource" },
+    { "label": "Service", "value": "vault-ui", "kind": "resource" },
+    { "label": "Service port", "value": "80", "kind": "value" },
+    { "label": "Secret", "value": "vault-tls", "kind": "resource" },
+    { "label": "Secret type", "value": "kubernetes.io/tls", "kind": "value" },
+    { "label": "Ingress", "value": "vault-ui", "kind": "resource" },
+    { "label": "Ingress class", "value": "traefik", "kind": "value" },
+    { "label": "Host", "value": "vault.local", "kind": "value" },
+    { "label": "Path", "value": "/", "kind": "value" },
+    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Key file", "value": "/opt/course/11/tls.key", "kind": "path" },
+    { "label": "Cert file", "value": "/opt/course/11/tls.crt", "kind": "path" },
+    { "label": "File 1", "value": "/opt/course/11/https.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/11/type.txt", "kind": "path" },
+    { "label": "File 3", "value": "/opt/course/11/subject.txt", "kind": "path" },
+    { "label": "Expected subject line", "value": "subject=CN = vault.local", "kind": "value" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- secret type\"; kubectl -n ganymede get secret vault-tls -o jsonpath='{.type}{\"\\n\"}'\necho \"--- secret cert subject\"; kubectl -n ganymede get secret vault-tls -o jsonpath='{.data.tls\\.crt}' | base64 -d | openssl x509 -noout -subject\necho \"--- file cert subject\"; openssl x509 -in /opt/course/11/tls.crt -noout -subject\necho \"--- ingress class host\"; kubectl -n ganymede get ingress vault-ui -o jsonpath='{.spec.ingressClassName} {.spec.rules[0].host}{\"\\n\"}'\necho \"--- ingress paths\"; kubectl -n ganymede get ingress vault-ui -o jsonpath='{range .spec.rules[0].http.paths[*]}{.path} {.pathType} {.backend.service.name}:{.backend.service.port.number}{\"\\n\"}{end}'\necho \"--- ingress tls\"; kubectl -n ganymede get ingress vault-ui -o jsonpath='{range .spec.tls[*]}{.secretName} {.hosts}{\"\\n\"}{end}'\necho \"--- service untouched\"; kubectl -n ganymede get svc vault-ui -o jsonpath='{.spec.type} {.spec.ports[0].port} {.spec.ports[0].targetPort}{\"\\n\"}'\necho \"--- live https status\"; curl -sk -o /dev/null -w '%{http_code}\\n' -H 'Host: vault.local' https://localhost/\necho \"--- live served cert\"; openssl s_client -connect localhost:443 -servername vault.local </dev/null 2>/dev/null | openssl x509 -noout -subject\necho \"--- https.txt\"; cat -A /opt/course/11/https.txt; echo\necho \"--- type.txt\"; cat -A /opt/course/11/type.txt; echo\necho \"--- subject.txt\"; cat -A /opt/course/11/subject.txt; echo",
+  "passCriteria": [
+    "context: k8s-net",
+    "secret type: kubernetes.io/tls (not Opaque)",
+    "secret cert subject: subject=CN = vault.local",
+    "file cert subject: subject=CN = vault.local, the same certificate as in the Secret",
+    "ingress class host: traefik vault.local",
+    "ingress paths: exactly one line, / Prefix vault-ui:80",
+    "ingress tls: vault-tls [\"vault.local\"]",
+    "service untouched: ClusterIP 80 80",
+    "live https status: 200",
+    "live served cert: subject=CN = vault.local (TRAEFIK DEFAULT CERT means the Ingress tls block or the Secret is wrong)",
+    "https.txt: 200, with or without a trailing $ (curl -w adds no newline)",
+    "type.txt: kubernetes.io/tls$ and nothing else",
+    "subject.txt: subject=CN = vault.local$, one line, spaces around the = exactly as OpenSSL 3 prints them"
+  ],
+  "method": "HTTPS at the Ingress needs three parts in the same namespace: a Secret of type kubernetes.io/tls holding tls.crt and tls.key, an Ingress rule for the host, and a tls block in that Ingress naming the host and the Secret. k create secret tls and k create ingress with ,tls= build all of it without YAML. Verification has two halves because they fail independently: the Host header picks the route (status 200), while SNI (-servername) picks the certificate, so only the s_client subject proves the Secret is actually wired in.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-net\nk config set-context --current --namespace=ganymede",
+      "explain": "Switch to the task's context and make ganymede the default namespace. The Secret and the Ingress must sit in the same namespace as the Service; a Secret created in default is invisible to the Ingress and Traefik silently falls back to its default certificate."
+    },
+    {
+      "cmd": "openssl req -x509 -newkey rsa:2048 -nodes -keyout /opt/course/11/tls.key -out /opt/course/11/tls.crt -days 30 -subj \"/CN=vault.local\"",
+      "explain": "The command is given in the task; run it as written. -x509 makes a self-signed certificate instead of a signing request, -nodes leaves the key unencrypted so kubectl can read it, and -subj sets the CN that the subject check will later look for."
+    },
+    {
+      "cmd": "k create secret tls vault-tls --cert=/opt/course/11/tls.crt --key=/opt/course/11/tls.key\nk get secret vault-tls",
+      "explain": "create secret tls is the only generator that sets type kubernetes.io/tls and names the data keys tls.crt and tls.key, which is what the Ingress controller expects. --cert and --key are both mandatory. A generic Secret would be type Opaque and fail the type check."
+    },
+    {
+      "cmd": "k create ingress vault-ui --class=traefik --rule=\"vault.local/*=vault-ui:80,tls=vault-tls\"\nk describe ingress vault-ui",
+      "explain": "One --rule holds host/path=service:port; the trailing * on the path means pathType Prefix, and ,tls=vault-tls appends a tls block with hosts [vault.local] and secretName vault-tls. --class sets ingressClassName. describe shows the TLS line and the backend so you catch a typo before testing."
+    },
+    {
+      "cmd": "curl -sk -o /dev/null -w '%{http_code}' -H 'Host: vault.local' https://localhost/ > /opt/course/11/https.txt\ncat /opt/course/11/https.txt; echo",
+      "explain": "Run the given command on the node and redirect it. -k accepts the self-signed certificate (without it curl refuses and prints 000), the Host header matches the Ingress rule (without it Traefik answers 404). Traefik picks up a new Ingress within a second or two; if you see 404, run it again."
+    },
+    {
+      "cmd": "k get secret vault-tls -o jsonpath='{.type}{\"\\n\"}' > /opt/course/11/type.txt\ncat /opt/course/11/type.txt",
+      "explain": "jsonpath prints exactly the field; {\"\\n\"} adds the newline so the file is a proper single line. Spell it jsonpath, not jasonpath."
+    },
+    {
+      "cmd": "openssl s_client -connect localhost:443 -servername vault.local </dev/null 2>/dev/null | openssl x509 -noout -subject > /opt/course/11/subject.txt\ncat /opt/course/11/subject.txt",
+      "explain": "s_client opens a TLS handshake and -servername sends SNI vault.local, which is what Traefik uses to choose a certificate (curl to https://localhost sent SNI localhost, so its 200 proved routing only). </dev/null closes the session, 2>/dev/null drops the handshake chatter, and openssl x509 -noout -subject prints the one line the file must hold."
+    }
+  ],
+  "lessons": [
+    "Ingress TLS is Secret (kubernetes.io/tls) + rule for the host + tls block naming host and Secret, all in the Service's namespace.",
+    "k create secret tls NAME --cert= --key= is the only generator that gives the right type and key names.",
+    "k create ingress --rule=\"host/*=svc:port,tls=secret\" builds rule and tls block in one command; * means Prefix.",
+    "The Host header picks the route, SNI picks the certificate: a 200 does not prove the certificate is served.",
+    "openssl s_client -servername HOST | openssl x509 -noout -subject shows which certificate the listener really uses; TRAEFIK DEFAULT CERT means the Secret is missing or misnamed.",
+    "Verify both halves of a mismatch: what the Ingress references (secretName) and what exists (k get secret in the same namespace)."
+  ],
+  "commonMistakes": [
+    "Creating the Secret or the Ingress in default because the namespace was never set; the Ingress then references a Secret that is not there and Traefik serves its default cert while the status is still 200.",
+    "Using k create secret generic --from-file: type Opaque, type.txt wrong, and the controller ignores it.",
+    "Forgetting --cert and --key on k create secret tls, or pointing them at the wrong files.",
+    "Dropping -k on the https curl (self-signed cert refused, file holds 000) or dropping the Host header (Traefik answers 404).",
+    "Adding the tls block by saving get -o yaml, editing and re-applying it: resourceVersion Conflict. Build it in the create command or use k edit.",
+    "Recording the subject from the file with openssl x509 -in tls.crt instead of from the live listener; the file proves nothing about the Ingress.",
+    "Typing jasonpath, or writing the type by hand as kubernetes/tls instead of reading it from the API."
+  ]
+}

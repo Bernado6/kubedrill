@@ -1,0 +1,122 @@
+{
+  "id": "ckad-config-012",
+  "exam": "CKAD",
+  "domain": "Configuration and Security",
+  "topic": "Downward API: Pod metadata and resource limits as environment",
+  "set": 12,
+  "taskInSet": 2,
+  "weightPercent": 5,
+  "capMinutes": 5,
+  "kind": "build",
+  "context": "k8s-config",
+  "namespace": "silver",
+  "tags": [
+    "downward-api",
+    "fieldRef",
+    "resourceFieldRef",
+    "divisor",
+    "env",
+    "volume",
+    "requests-limits",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "downward-api-fieldref-vs-resourcefieldref",
+    "resource-divisor-sets-the-unit",
+    "downward-api-volume-label-file-format"
+  ],
+  "setup": "kubectl config use-context k8s-config\nkubectl create ns silver 2>/dev/null\nkubectl label ns silver ckad=practice --overwrite\nkubectl -n silver delete pod introspect --ignore-not-found --force --grace-period=0\nrm -f /opt/course/12/env.txt /opt/course/12/pod.yaml\nclear && echo \"Set 12 Task 2 ready. Start your timer.\"",
+  "situation": "Namespace silver is empty. A debugging container must learn **where it runs and what it was given**, without calling the API server: its own name, namespace and IP, plus its memory limit and CPU request as plain numbers, and its labels as a file.",
+  "requirements": [
+    {
+      "title": "Create the Pod",
+      "text": "Create a Pod named introspect in Namespace silver with image `busybox:1.36` running `sleep 86400`, labels `app=introspect` and `tier=debug`, resource **requests** cpu `100m` memory `64Mi` and **limits** cpu `200m` memory `128Mi`."
+    },
+    {
+      "title": "Expose Pod fields as environment",
+      "text": "Through the **downward API**, the container must have these environment variables: `POD_NAME` from `metadata.name`, `POD_NAMESPACE` from `metadata.namespace`, `POD_IP` from `status.podIP`, `MEM_LIMIT` from the container's `limits.memory` with divisor `1Mi`, and `CPU_REQUEST` from the container's `requests.cpu` with divisor `1m`.",
+      "warn": "The values **must not** be hard-coded; they must come from `valueFrom`."
+    },
+    {
+      "title": "Expose the labels as a file",
+      "text": "Mount a **downwardAPI volume** at `/etc/podinfo` in the container that exposes the Pod's labels (`metadata.labels`) as the file `labels`, so `cat /etc/podinfo/labels` shows one label per line."
+    },
+    {
+      "title": "Record the values",
+      "text": "Write the output of `kubectl exec introspect -- sh -c 'echo $POD_NAMESPACE $MEM_LIMIT $CPU_REQUEST'` to /opt/course/12/env.txt. The expected single line is `silver 128 100`."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-config", "kind": "value" },
+    { "label": "Namespace", "value": "silver", "kind": "resource" },
+    { "label": "Pod", "value": "introspect", "kind": "resource" },
+    { "label": "Image", "value": "busybox:1.36", "kind": "value" },
+    { "label": "Labels", "value": "app=introspect,tier=debug", "kind": "value" },
+    { "label": "Requests", "value": "cpu=100m,memory=64Mi", "kind": "value" },
+    { "label": "Limits", "value": "cpu=200m,memory=128Mi", "kind": "value" },
+    { "label": "Env 1", "value": "POD_NAME", "kind": "value" },
+    { "label": "Env 2", "value": "POD_NAMESPACE", "kind": "value" },
+    { "label": "Env 3", "value": "POD_IP", "kind": "value" },
+    { "label": "Env 4", "value": "MEM_LIMIT", "kind": "value" },
+    { "label": "Env 5", "value": "CPU_REQUEST", "kind": "value" },
+    { "label": "Mount path", "value": "/etc/podinfo", "kind": "value" },
+    { "label": "Volume file", "value": "labels", "kind": "value" },
+    { "label": "File", "value": "/opt/course/12/env.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- pod\"; kubectl -n silver get pod introspect --show-labels\necho \"--- image/command\"; kubectl -n silver get pod introspect -o jsonpath='{.spec.containers[0].image} {.spec.containers[0].command} {.spec.containers[0].args}{\"\\n\"}'\necho \"--- resources\"; kubectl -n silver get pod introspect -o jsonpath='{.spec.containers[0].resources}{\"\\n\"}'\necho \"--- env sources\"; kubectl -n silver get pod introspect -o jsonpath='{range .spec.containers[0].env[*]}{.name} {.value}{.valueFrom}{\"\\n\"}{end}'\necho \"--- env values\"; kubectl -n silver exec introspect -- sh -c 'echo NAME=$POD_NAME NS=$POD_NAMESPACE IP=$POD_IP MEM=$MEM_LIMIT CPU=$CPU_REQUEST'\necho \"--- labels file\"; kubectl -n silver exec introspect -- cat /etc/podinfo/labels\necho \"--- volume\"; kubectl -n silver get pod introspect -o jsonpath='{.spec.volumes[*].downwardAPI}{\"\\n\"}'\necho \"--- mount\"; kubectl -n silver get pod introspect -o jsonpath='{.spec.containers[0].volumeMounts}{\"\\n\"}'\necho \"--- env.txt\"; cat -A /opt/course/12/env.txt",
+  "passCriteria": [
+    "pod: introspect Running with labels app=introspect,tier=debug",
+    "image/command: busybox:1.36 and sleep 86400 in command or args",
+    "resources: {\"limits\":{\"cpu\":\"200m\",\"memory\":\"128Mi\"},\"requests\":{\"cpu\":\"100m\",\"memory\":\"64Mi\"}}",
+    "env sources: five lines, each with a valueFrom and no literal value: POD_NAME/POD_NAMESPACE/POD_IP with fieldRef fieldPath metadata.name/metadata.namespace/status.podIP; MEM_LIMIT with resourceFieldRef resource limits.memory divisor 1Mi; CPU_REQUEST with resourceFieldRef resource requests.cpu divisor 1m",
+    "env values: NAME=introspect NS=silver IP=10.42.x.x MEM=128 CPU=100",
+    "labels file: app=\"introspect\" and tier=\"debug\", one per line",
+    "volume: a downwardAPI item with path labels and fieldRef fieldPath metadata.labels; mount: a volumeMount with mountPath /etc/podinfo",
+    "env.txt: silver 128 100$"
+  ],
+  "method": "The downward API has two sources: fieldRef for Pod object fields (metadata.name, metadata.namespace, metadata.labels, status.podIP) and resourceFieldRef for the container's own requests and limits, where divisor chooses the unit the number is expressed in. Both can feed env vars; the volume form writes the same fields into files and is the only way to get labels or annotations, which are maps. Generate the Pod skeleton with k run, then paste the env and volume blocks from the kubernetes.io downward API pages and adjust names.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-config\nk config set-context --current --namespace=silver",
+      "explain": "Switch context and default to silver, so the Pod and the exec both target the task namespace and POD_NAMESPACE really reads silver."
+    },
+    {
+      "cmd": "k run introspect --image=busybox:1.36 -l app=introspect,tier=debug $do -- sleep 86400 > /opt/course/12/pod.yaml",
+      "explain": "Generates the skeleton with name, image, both labels and the sleep command. k run no longer has --requests/--limits flags, so resources are added in the editor. Everything after -- becomes the container args."
+    },
+    {
+      "cmd": "vim /opt/course/12/pod.yaml",
+      "explain": "Add under the container: resources with requests cpu 100m memory 64Mi and limits cpu 200m memory 128Mi; an env list of five entries, three with valueFrom.fieldRef.fieldPath (metadata.name, metadata.namespace, status.podIP) and two with valueFrom.resourceFieldRef (resource: limits.memory, divisor: 1Mi; resource: requests.cpu, divisor: 1m); a volumeMount podinfo at /etc/podinfo. At Pod level add volumes with name podinfo and downwardAPI.items containing path labels and fieldRef.fieldPath metadata.labels. The docs page 'Expose Pod Information to Containers Through Environment Variables' has a copyable block; k explain pod.spec.containers.env.valueFrom --recursive lists the exact field names."
+    },
+    {
+      "cmd": "k apply -f /opt/course/12/pod.yaml\nk get pod introspect",
+      "explain": "Creates the Pod and confirms it reaches Running. A typo such as fieldPath: metadata.podIP or resource: limit.memory is refused at admission with the offending path named, so read the error before reopening vim."
+    },
+    {
+      "cmd": "k exec introspect -- sh -c 'echo $POD_NAMESPACE $MEM_LIMIT $CPU_REQUEST'",
+      "explain": "Prints silver 128 100. The single quotes keep $VAR unexpanded on the node so the shell inside the container expands them; without sh -c, echo would receive literal strings. 128 comes from 128Mi divided by 1Mi, 100 from 100m divided by 1m."
+    },
+    {
+      "cmd": "k exec introspect -- sh -c 'echo $POD_NAMESPACE $MEM_LIMIT $CPU_REQUEST' > /opt/course/12/env.txt\ncat -A /opt/course/12/env.txt\nk exec introspect -- cat /etc/podinfo/labels",
+      "explain": "Redirects the same command into the answer file on the node and checks the exact shape with cat -A (one line ending in $). The labels file shows app=\"introspect\" and tier=\"debug\", proving the volume side."
+    }
+  ],
+  "lessons": [
+    "fieldRef reads Pod object fields (metadata.*, status.podIP, spec.nodeName); resourceFieldRef reads the container's own requests/limits and nothing else.",
+    "divisor sets the unit: 1Mi gives 128 for 128Mi, 1m gives 100 for 100m; with no divisor memory is in bytes and CPU is rounded up to whole cores.",
+    "Labels and annotations are maps, so they are only available through a downwardAPI volume, written as key=\"value\" lines.",
+    "k run builds the skeleton (name, image, labels, command); resources, env and volumes are added in vim or from the docs.",
+    "Test the env with sh -c '...' in single quotes so the variables expand inside the container, not on the node.",
+    "k explain pod.spec.containers.env.valueFrom --recursive is faster than guessing between fieldRef, resourceFieldRef, configMapKeyRef and secretKeyRef."
+  ],
+  "commonMistakes": [
+    "Creating the Pod in default because the namespace was not set; POD_NAMESPACE then prints default and env.txt is wrong.",
+    "Using fieldRef with fieldPath limits.memory, or resourceFieldRef with metadata.name; each source only accepts its own kind of path.",
+    "Omitting the divisors: MEM_LIMIT becomes 134217728 and CPU_REQUEST becomes 1 instead of 128 and 100.",
+    "Running echo $POD_NAMESPACE with double quotes or without sh -c, so the node's shell expands empty variables and the file holds a blank line.",
+    "Setting requests without limits or swapping the two, so the resources check and MEM_LIMIT both come out wrong.",
+    "Typing export do= '...' with a space so $do is empty and k run creates the Pod immediately with no resources; delete it with --force --grace-period=0 and start again.",
+    "Fixing a rejected manifest by editing live YAML from k get -o yaml instead of the file you applied, then hitting a resourceVersion Conflict."
+  ]
+}

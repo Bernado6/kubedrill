@@ -1,0 +1,107 @@
+{
+  "id": "ckad-deploy-008",
+  "exam": "CKAD",
+  "domain": "Deployment",
+  "topic": "Paused rollout: batch several template changes into one revision, then resume",
+  "set": 9,
+  "taskInSet": 3,
+  "weightPercent": 5,
+  "capMinutes": 5,
+  "kind": "build",
+  "context": "k8s-deploy",
+  "namespace": "zambezi",
+  "tags": [
+    "deployment",
+    "rollout-pause",
+    "rollout-resume",
+    "set-image",
+    "set-env",
+    "set-resources",
+    "revisions",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "deployment-revisions-and-replicasets",
+    "rollout-pause-and-resume",
+    "kubectl-set-subcommands"
+  ],
+  "setup": "kubectl config use-context k8s-deploy\nkubectl create ns zambezi\nkubectl label ns zambezi ckad=practice --overwrite\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: reports\n  namespace: zambezi\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: reports\n  template:\n    metadata:\n      labels:\n        app: reports\n    spec:\n      containers:\n      - name: reports\n        image: nginx:1.26-alpine\n        ports:\n        - containerPort: 80\nYAML\nkubectl -n zambezi rollout status deploy reports --timeout=180s\nclear && echo \"Task 3 ready. Start your timer.\"",
+  "situation": "Deployment reports in Namespace zambezi needs **three** changes to its Pod template. Each change on its own would restart the Pods; the team wants **a single rollout** that carries all three.",
+  "requirements": [
+    {
+      "title": "Pause, then change",
+      "text": "Pause the rollout of Deployment reports. While it is paused, make these changes to the container `reports`: image `nginx:1.27-alpine`; an environment variable `REPORT_MODE` with value `batch`; resource **requests** of `cpu: 100m` and `memory: 64Mi`."
+    },
+    {
+      "title": "Record the ReplicaSets",
+      "text": "**Before resuming**, write the number of ReplicaSets owned by Deployment reports (the **number only**) to /opt/course/8/rs-before.txt."
+    },
+    {
+      "title": "Resume and finish",
+      "text": "Resume the rollout. When you finish, Deployment reports must be **not paused**, **2/2** Ready with all three changes live, and its rollout history must show **exactly 2 revisions**.",
+      "warn": "**Do not** delete the Deployment or its ReplicaSets; **do not** change the replica count."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-deploy", "kind": "value" },
+    { "label": "Namespace", "value": "zambezi", "kind": "resource" },
+    { "label": "Deployment", "value": "reports", "kind": "resource" },
+    { "label": "Container", "value": "reports", "kind": "resource" },
+    { "label": "New image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Env var", "value": "REPORT_MODE=batch", "kind": "value" },
+    { "label": "Requests", "value": "cpu=100m,memory=64Mi", "kind": "value" },
+    { "label": "File", "value": "/opt/course/8/rs-before.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- paused\"; kubectl -n zambezi get deploy reports -o jsonpath='paused={.spec.paused}{\"\\n\"}'\necho \"--- replicas ready\"; kubectl -n zambezi get deploy reports -o jsonpath='{.spec.replicas} {.status.readyReplicas}{\"\\n\"}'\necho \"--- image env requests\"; kubectl -n zambezi get deploy reports -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].env} {.spec.template.spec.containers[0].resources.requests}{\"\\n\"}'\necho \"--- revision annotation\"; kubectl -n zambezi get deploy reports -o jsonpath='{.metadata.annotations.deployment\\.kubernetes\\.io/revision}{\"\\n\"}'\necho \"--- history\"; kubectl -n zambezi rollout history deploy reports\necho \"--- replicasets now\"; kubectl -n zambezi get rs -l app=reports -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}rev={.metadata.annotations.deployment\\.kubernetes\\.io/revision}{\"\\t\"}{.spec.replicas}{\"\\n\"}{end}'\necho \"--- pods\"; kubectl -n zambezi get pods -l app=reports -o jsonpath='{range .items[*]}{.status.phase}{\"\\t\"}{.spec.containers[0].image}{\"\\t\"}{.spec.containers[0].env[0].name}={.spec.containers[0].env[0].value}{\"\\n\"}{end}'\necho \"--- rs-before.txt\"; cat -A /opt/course/8/rs-before.txt",
+  "passCriteria": [
+    "context: k8s-deploy",
+    "paused: paused= (empty, or false)",
+    "replicas ready: 2 2",
+    "image env requests: nginx:1.27-alpine [{\"name\":\"REPORT_MODE\",\"value\":\"batch\"}] {\"cpu\":\"100m\",\"memory\":\"64Mi\"}",
+    "revision annotation: 2",
+    "history: revisions 1 and 2 only",
+    "replicasets now: two rows, rev=1 with 0 replicas and rev=2 with 2 replicas",
+    "pods: two rows, each Running nginx:1.27-alpine REPORT_MODE=batch",
+    "rs-before.txt: 1$"
+  ],
+  "method": "Every Pod template change on an unpaused Deployment creates a ReplicaSet and a revision. Pausing stops the controller from creating new ReplicaSets while still accepting spec changes, so several k set commands collapse into one revision on resume. The k set family (image, env, resources) edits the template without opening an editor and takes the container name where it matters. Count ReplicaSets before resuming to prove the pause worked.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-deploy\nk config set-context --current --namespace=zambezi\nk rollout pause deploy reports\nk get deploy reports -o jsonpath='{.spec.paused}{\"\\n\"}'",
+      "explain": "Namespace first, then pause: this sets spec.paused: true. From now on template changes are stored but no new ReplicaSet is created, which is exactly how you batch changes."
+    },
+    {
+      "cmd": "k set image deploy reports reports=nginx:1.27-alpine\nk set env deploy reports REPORT_MODE=batch\nk set resources deploy reports -c reports --requests=cpu=100m,memory=64Mi",
+      "explain": "Three template edits from the command line. set image needs the container name (reports); set env adds a plain KEY=VALUE env var; set resources with -c targets the container and --requests takes a comma-separated list. Each command prints 'updated' or 'resource requirements updated' but the Pods do not change while paused."
+    },
+    {
+      "cmd": "k get rs -l app=reports\nk get rs -l app=reports --no-headers | wc -l > /opt/course/8/rs-before.txt\ncat -A /opt/course/8/rs-before.txt",
+      "explain": "Still one ReplicaSet: proof that the pause held. --no-headers | wc -l yields the number alone, which is the required shape. Had you not paused, there would be four ReplicaSets here."
+    },
+    {
+      "cmd": "k rollout resume deploy reports\nk rollout status deploy reports",
+      "explain": "Resume clears spec.paused and the controller creates one new ReplicaSet with all three changes, revision 2. rollout status waits for 2/2 Ready."
+    },
+    {
+      "cmd": "k rollout history deploy reports\nk get rs -l app=reports",
+      "explain": "History shows revisions 1 and 2 only, and there are now two ReplicaSets: the old one scaled to 0 and the new one with 2 Pods. That is the end state the checks grade."
+    }
+  ],
+  "lessons": [
+    "k rollout pause lets you stack template changes into one revision; k rollout resume ships them together.",
+    "k set image / set env / set resources edit the template without vim; image and resources need the container name.",
+    "Count ReplicaSets (k get rs -l app=...) to see how many revisions you actually produced.",
+    "A paused Deployment accepts changes but shows them nowhere in the Pods; always resume and run rollout status before calling the task done.",
+    "Each unpaused template change is a revision: three separate changes would have made revision 4, not 2."
+  ],
+  "commonMistakes": [
+    "Making the changes before pausing, or forgetting to pause, so the history ends at revision 4.",
+    "Forgetting to resume: Pods still run 1.26-alpine, spec.paused stays true, and the checks fail.",
+    "k set image deploy reports nginx=nginx:1.27-alpine (container is named reports).",
+    "Setting limits instead of requests in set resources (--limits vs --requests).",
+    "Forgetting the namespace, so k rollout pause reports NotFound.",
+    "Writing rs-before.txt after resuming (2 instead of 1).",
+    "Editing live YAML for the env and resources and hitting a resourceVersion Conflict between edits."
+  ]
+}

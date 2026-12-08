@@ -1,0 +1,125 @@
+{
+  "id": "ckad-config-007",
+  "exam": "CKAD",
+  "domain": "Configuration and Security",
+  "topic": "CreateContainerConfigError: runAsNonRoot on a root image",
+  "set": 7,
+  "taskInSet": 2,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "fix-the-broken-thing",
+  "context": "k8s-config",
+  "namespace": "sodium",
+  "tags": [
+    "securityContext",
+    "runAsNonRoot",
+    "CreateContainerConfigError",
+    "unprivileged-image",
+    "named-port",
+    "deployment",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "runasnonroot-is-checked-against-the-image-user",
+    "container-waiting-reasons",
+    "service-named-targetport-follows-containerport"
+  ],
+  "setup": "kubectl config use-context k8s-config\nkubectl create ns sodium 2>/dev/null\nkubectl label ns sodium ckad=practice --overwrite\nkubectl apply -f - <<'YAML'\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: secure-nginx\n  namespace: sodium\n  labels:\n    app: secure-nginx\nspec:\n  replicas: 1\n  selector:\n    matchLabels:\n      app: secure-nginx\n  template:\n    metadata:\n      labels:\n        app: secure-nginx\n    spec:\n      securityContext:\n        runAsNonRoot: true\n      containers:\n      - name: nginx\n        image: nginx:1.27-alpine\n        ports:\n        - name: http\n          containerPort: 80\n---\napiVersion: v1\nkind: Service\nmetadata:\n  name: secure-nginx-svc\n  namespace: sodium\nspec:\n  selector:\n    app: secure-nginx\n  ports:\n  - port: 80\n    targetPort: http\nYAML\nsleep 5\nclear && echo \"Task 2 ready. Start your timer.\"",
+  "situation": "Deployment secure-nginx in Namespace sodium was hardened with `runAsNonRoot: true`, and since then its Pod **never starts**. Service secure-nginx-svc targets the container port **named** `http` and should serve the nginx welcome page on port `80`.",
+  "requirements": [
+    {
+      "title": "Record the reason first",
+      "text": "**Before changing anything**, write the waiting Reason of the Pod's container, **exactly as** `kubectl get pod <pod> -o jsonpath='{.status.containerStatuses[0].state.waiting.reason}'` prints it, to /opt/course/7/reason.txt."
+    },
+    {
+      "title": "Make the Pod run",
+      "text": "Change Deployment secure-nginx so its Pod becomes **Running and Ready**. You may change the image and the container port number.",
+      "warn": "`runAsNonRoot: true` **must stay** in effect on the Pod or its container. **Do not** add `runAsUser: 0`."
+    },
+    {
+      "title": "Keep the Service working",
+      "text": "Service secure-nginx-svc must return the nginx page with HTTP `200` when called as `secure-nginx-svc:80` **from a Pod** in sodium. The container port must keep the name `http`.",
+      "warn": "**Do not** edit Service secure-nginx-svc; it keeps port `80` and `targetPort: http`."
+    },
+    {
+      "title": "Record the running UID",
+      "text": "Write the numeric UID the fixed container runs as, as printed by `id -u` **inside the container**, to /opt/course/7/uid.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-config", "kind": "value" },
+    { "label": "Namespace", "value": "sodium", "kind": "resource" },
+    { "label": "Deployment", "value": "secure-nginx", "kind": "resource" },
+    { "label": "Service", "value": "secure-nginx-svc", "kind": "resource" },
+    { "label": "Port name", "value": "http", "kind": "value" },
+    { "label": "Broken image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Fix image", "value": "nginxinc/nginx-unprivileged:1.27-alpine", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/7/reason.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/7/uid.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- reason.txt\"; cat -A /opt/course/7/reason.txt\necho \"--- runAsNonRoot\"; kubectl -n sodium get deploy secure-nginx -o jsonpath='pod={.spec.template.spec.securityContext.runAsNonRoot} container={.spec.template.spec.containers[0].securityContext.runAsNonRoot} runAsUser={.spec.template.spec.securityContext.runAsUser}{.spec.template.spec.containers[0].securityContext.runAsUser}{\"\\n\"}'\necho \"--- image portName containerPort\"; kubectl -n sodium get deploy secure-nginx -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].ports[0].name} {.spec.template.spec.containers[0].ports[0].containerPort}{\"\\n\"}'\necho \"--- deployment status\"; kubectl -n sodium get deploy secure-nginx -o jsonpath='ready={.status.readyReplicas} updated={.status.updatedReplicas}{\"\\n\"}'\necho \"--- pods\"; kubectl -n sodium get pods -l app=secure-nginx\necho \"--- uid inside container\"; kubectl -n sodium exec deploy/secure-nginx -- id -u\necho \"--- uid.txt\"; cat -A /opt/course/7/uid.txt\necho \"--- service (must be unchanged)\"; kubectl -n sodium get svc secure-nginx-svc -o jsonpath='{.spec.ports[0].port} {.spec.ports[0].targetPort}{\"\\n\"}'\necho \"--- endpoints\"; kubectl -n sodium get ep secure-nginx-svc\necho \"--- http through the service\"; kubectl -n sodium run tmp-check --rm -i --restart=Never --image=nginx:1.27-alpine -- curl -s -m 5 -o /dev/null -w '%{http_code}\\n' secure-nginx-svc:80",
+  "passCriteria": [
+    "reason.txt: CreateContainerConfigError (with or without a trailing $)",
+    "runAsNonRoot: pod=true or container=true; runAsUser= empty or a non-zero value such as 101",
+    "image portName containerPort: nginxinc/nginx-unprivileged:1.27-alpine http 8080",
+    "deployment status: ready=1 updated=1",
+    "pods: one Pod 1/1 Running, no CreateContainerConfigError or CrashLoopBackOff",
+    "uid inside container: 101",
+    "uid.txt: 101$",
+    "service (must be unchanged): 80 http",
+    "endpoints: one IP:8080 entry",
+    "http through the service: 200 followed by pod \"tmp-check\" deleted"
+  ],
+  "method": "CreateContainerConfigError is the kubelet refusing to even start the container; k describe pod gives the exact sentence, here that the image would run as root while runAsNonRoot is set. The honest fix is an image built to run as a non-root user, not removing the guard. Such images listen on an unprivileged port, so the container port number must follow the image. Because the Service uses a named targetPort, it resolves http to whatever number the container port with that name carries: change the number inside the Pod template, keep the name, and the endpoints follow without touching the Service. Prove it with a curl from inside the cluster.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-config\nk config set-context --current --namespace=sodium",
+      "explain": "Switch to the task context and default to sodium so kubectl stops hitting default."
+    },
+    {
+      "cmd": "k get pods\nk get pods -l app=secure-nginx -o jsonpath='{.items[0].status.containerStatuses[0].state.waiting.reason}{\"\\n\"}' | tee /opt/course/7/reason.txt",
+      "explain": "STATUS shows CreateContainerConfigError. Capturing the reason through jsonpath, before touching anything, writes the exact token the task asks for; tee shows it on screen at the same time. Once the Deployment is changed, the old Pod is replaced and this value is gone."
+    },
+    {
+      "cmd": "k describe pod -l app=secure-nginx | grep -A3 -i 'warning\\|error'\nk get svc secure-nginx-svc -o yaml | grep -A3 ports:",
+      "explain": "The Events say: Error: container has runAsNonRoot and image will run as root. nginx:1.27-alpine has no USER instruction, so the kubelet refuses to start it with runAsNonRoot: true. Adding runAsUser: 101 alone is a dead end: nginx would then fail to bind port 80 and to write /var/cache/nginx, turning the error into CrashLoopBackOff. The Service shows targetPort: http, a name, not a number: it will follow whatever containerPort is called http."
+    },
+    {
+      "cmd": "k edit deploy secure-nginx",
+      "explain": "Two edits in the container block: image: nginxinc/nginx-unprivileged:1.27-alpine and containerPort: 8080, leaving name: http in place. That image declares USER 101 and listens on 8080, so the runAsNonRoot check passes and the process never needs root. Because the Service's targetPort is the name http, the new number is picked up automatically. k edit works because the Pod template of a Deployment is mutable; applying a saved get -o yaml copy would risk a resourceVersion conflict."
+    },
+    {
+      "cmd": "k rollout status deploy secure-nginx\nk get pods\nk get ep secure-nginx-svc",
+      "explain": "The new ReplicaSet brings up a 1/1 Running Pod and the old one, stuck in CreateContainerConfigError, is removed by the rollout. The endpoints now show IP:8080 even though the Service was never edited: a named targetPort is resolved per Pod against the container port with that name."
+    },
+    {
+      "cmd": "k exec deploy/secure-nginx -- id -u > /opt/course/7/uid.txt\ncat /opt/course/7/uid.txt",
+      "explain": "id -u inside the container prints 101, the non-root user baked into the image. The redirect is handled by the node shell so the file lands under /opt/course/7."
+    },
+    {
+      "cmd": "k run tmp-check --rm -i --restart=Never --image=nginx:1.27-alpine -- curl -s -m 5 -o /dev/null -w '%{http_code}\\n' secure-nginx-svc:80",
+      "explain": "Service names only resolve inside the cluster, so the proof runs from a throwaway Pod. 200 means Service port 80 reaches the container on 8080 through the name http. --rm deletes the Pod when curl exits, so nothing is left behind."
+    }
+  ],
+  "lessons": [
+    "CreateContainerConfigError is a kubelet refusal before start; the exact cause is one sentence in k describe pod Events.",
+    "runAsNonRoot: true is checked against the image's USER when no runAsUser is set; a root image fails the check even though nothing has run yet.",
+    "Fix by switching to an image built for non-root (nginx-unprivileged runs as 101 on 8080), not by removing the guard or forcing runAsUser on a root image.",
+    "A new image often means a new port. With a named targetPort, only the containerPort number changes; the name is the contract between Service and Pod, so keep it.",
+    "Check k get ep after the rollout: the endpoint port tells you whether the Service resolved the new container port.",
+    "Record volatile evidence (waiting reason) before the fix; the rollout deletes the broken Pod.",
+    "Prove reachability with a curl from inside a Pod, never from the node."
+  ],
+  "commonMistakes": [
+    "Fixing first and recording the reason afterwards, when the broken Pod no longer exists.",
+    "Writing the whole k get pods STATUS line or the describe sentence to reason.txt instead of the bare token.",
+    "Removing runAsNonRoot or adding runAsUser: 0 to make the Pod start, which the task forbids.",
+    "Setting runAsUser: 101 on nginx:1.27-alpine and chasing the resulting CrashLoopBackOff (bind to port 80 denied).",
+    "Swapping the image but leaving containerPort 80, so the Service resolves http to 80 and curl is refused: inspecting only the image, not the port the new image listens on.",
+    "Dropping or renaming the port name while changing the number, so targetPort http matches nothing and the endpoints go empty.",
+    "Editing the Service to targetPort: 8080 out of habit, which the task forbids and which was never needed with a named port.",
+    "Working in default because the namespace was not set, so k get pods shows nothing and the edit targets the wrong object.",
+    "Applying a saved get -o yaml copy of the Deployment and hitting a resourceVersion Conflict, then deleting and recreating it."
+  ]
+}

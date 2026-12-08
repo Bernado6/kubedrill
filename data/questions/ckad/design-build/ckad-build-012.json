@@ -1,0 +1,124 @@
+{
+  "id": "ckad-build-012",
+  "exam": "CKAD",
+  "domain": "Design and Build",
+  "topic": "Two ordered init containers and a projected volume",
+  "set": 13,
+  "taskInSet": 2,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "build",
+  "context": "k8s-build",
+  "namespace": "raven",
+  "tags": [
+    "init-container",
+    "projected-volume",
+    "configmap",
+    "secret",
+    "emptyDir",
+    "multi-container",
+    "exec",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "init-containers-run-in-order-each-must-exit-zero",
+    "projected-volume-combines-sources",
+    "shared-emptydir-same-volume-name"
+  ],
+  "setup": "kubectl config use-context k8s-build\nkubectl create ns raven 2>/dev/null\nkubectl label ns raven ckad=practice --overwrite\nkubectl -n raven delete pod gateway --ignore-not-found --force --grace-period=0 2>/dev/null\nkubectl -n raven create configmap banner --from-literal=motd='welcome to raven' --dry-run=client -o yaml | kubectl apply -f -\nkubectl -n raven create secret generic api-key --from-literal=key='rv-4411' --dry-run=client -o yaml | kubectl apply -f -\nclear && echo \"Set 13 Task 2 ready. Start your timer.\"",
+  "situation": "Team raven keeps its page banner in ConfigMap banner and an API key in Secret api-key, both in Namespace raven. They want a Pod whose **start-up is staged**: first confirm the configuration is present, then render the page, and only then start the web server.",
+  "requirements": [
+    {
+      "title": "Build the Pod with ordered init containers",
+      "text": "In Namespace raven create a Pod named gateway with **two init containers in this order**: `wait-for-config` (image `busybox:1.36`, command `sh -c 'until [ -f /cfg/motd ]; do sleep 1; done'`) and then `render` (image `busybox:1.36`, command `sh -c 'cat /cfg/motd > /work/index.html'`). The main container `web` (image `nginx:1.27-alpine`) must serve what render wrote: an `emptyDir` volume named `work` is mounted at /work in render and at /usr/share/nginx/html in web. The Pod must reach `Running` **1/1** with both init containers exited **0**."
+    },
+    {
+      "title": "One projected volume for both sources",
+      "text": "Add a volume named `cfg` of type **`projected`** that combines ConfigMap banner (key `motd` projected as file `motd`) and Secret api-key (key `key` projected as file `api.key`). Mount it at /cfg in **both init containers**, so render reads /cfg/motd and /cfg/api.key exists alongside it.",
+      "warn": "Use **one** projected volume, not separate configMap and secret volumes. Do **not** change ConfigMap banner or Secret api-key."
+    },
+    {
+      "title": "Record the result",
+      "text": "Save the output of `kubectl exec gateway -c web -- cat /usr/share/nginx/html/index.html` to /opt/course/12/index.txt, and write the **init container names in start order, comma-separated** on one line (for example `a,b`) to /opt/course/12/order.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-build", "kind": "value" },
+    { "label": "Namespace", "value": "raven", "kind": "resource" },
+    { "label": "Pod", "value": "gateway", "kind": "resource" },
+    { "label": "Init container 1", "value": "wait-for-config", "kind": "resource" },
+    { "label": "Init container 2", "value": "render", "kind": "resource" },
+    { "label": "Main container", "value": "web", "kind": "resource" },
+    { "label": "ConfigMap", "value": "banner", "kind": "resource" },
+    { "label": "Secret", "value": "api-key", "kind": "resource" },
+    { "label": "Projected volume", "value": "cfg", "kind": "resource" },
+    { "label": "Shared volume", "value": "work", "kind": "resource" },
+    { "label": "Init image", "value": "busybox:1.36", "kind": "value" },
+    { "label": "Web image", "value": "nginx:1.27-alpine", "kind": "value" },
+    { "label": "Wait command", "value": "sh -c 'until [ -f /cfg/motd ]; do sleep 1; done'", "kind": "value" },
+    { "label": "Render command", "value": "sh -c 'cat /cfg/motd > /work/index.html'", "kind": "value" },
+    { "label": "Secret file name", "value": "api.key", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/12/index.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/12/order.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- pod: phase ready restarts\"; kubectl -n raven get pod gateway -o jsonpath='{.status.phase} {.status.containerStatuses[0].ready} {.status.containerStatuses[0].restartCount}{\"\\n\"}'\necho \"--- init containers in list order: name image command\"; kubectl -n raven get pod gateway -o jsonpath='{range .spec.initContainers[*]}{.name} {.image} {.command}{\"\\n\"}{end}'\necho \"--- init exit codes\"; kubectl -n raven get pod gateway -o jsonpath='{range .status.initContainerStatuses[*]}{.name} exit={.state.terminated.exitCode}{\"\\n\"}{end}'\necho \"--- init mounts: name:path\"; kubectl -n raven get pod gateway -o jsonpath='{range .spec.initContainers[*]}{.name}: {range .volumeMounts[*]}{.name}:{.mountPath} {end}{\"\\n\"}{end}'\necho \"--- web: name image mounts\"; kubectl -n raven get pod gateway -o jsonpath='{.spec.containers[0].name} {.spec.containers[0].image} {range .spec.containers[0].volumeMounts[*]}{.name}:{.mountPath} {end}{\"\\n\"}'\necho \"--- volumes: name type\"; kubectl -n raven get pod gateway -o jsonpath='{range .spec.volumes[*]}{.name} emptyDir={.emptyDir} projected={.projected.sources[*].configMap.name}{.projected.sources[*].secret.name} cm={.configMap.name} secret={.secret.secretName}{\"\\n\"}{end}'\necho \"--- projected items: key->path\"; kubectl -n raven get pod gateway -o jsonpath='{range .spec.volumes[?(@.name==\"cfg\")].projected.sources[*]}{.configMap.name}{.secret.name}: {.configMap.items[*].key}{.secret.items[*].key}->{.configMap.items[*].path}{.secret.items[*].path}{\"\\n\"}{end}'\necho \"--- served by nginx\"; kubectl -n raven exec gateway -c web -- curl -s localhost; echo\necho \"--- index.txt\"; cat -A /opt/course/12/index.txt; echo\necho \"--- order.txt\"; cat -A /opt/course/12/order.txt\necho \"--- cm and secret untouched\"; kubectl -n raven get cm banner -o jsonpath='{.data.motd}{\"\\n\"}'; kubectl -n raven get secret api-key -o jsonpath='{.data.key}' | base64 -d; echo",
+  "passCriteria": [
+    "context: k8s-build",
+    "pod: Running true 0",
+    "init containers: wait-for-config busybox:1.36 [\"sh\",\"-c\",\"until [ -f /cfg/motd ]; do sleep 1; done\"] then render busybox:1.36 [\"sh\",\"-c\",\"cat /cfg/motd > /work/index.html\"], in that order",
+    "init exit codes: wait-for-config exit=0 and render exit=0",
+    "init mounts: wait-for-config has cfg:/cfg; render has cfg:/cfg and work:/work",
+    "web: web nginx:1.27-alpine work:/usr/share/nginx/html",
+    "volumes: work emptyDir={} and cfg projected=bannerapi-key; no volume with cm= or secret= filled (no separate configMap/secret volumes besides kube-api-access, which is cluster-added and acceptable)",
+    "projected items: banner: motd->motd and api-key: key->api.key",
+    "served by nginx: welcome to raven",
+    "index.txt: welcome to raven (a trailing $ is optional: the ConfigMap value has no newline, so the exec output has none either)",
+    "order.txt: wait-for-config,render$",
+    "cm and secret untouched: welcome to raven then rv-4411"
+  ],
+  "method": "Init containers run one at a time in list order and the next one starts only after the previous exited 0, so the list order is the start order and any one that never exits blocks the whole Pod at Init:N/M. Volumes are declared once under spec.volumes and every container that needs one mounts it by name: the projected volume must be mounted in the init containers that read it, and the emptyDir that carries the rendered file must be mounted under the same name in the writer (render) and the reader (web). A projected volume is a single volume with a sources list, each entry a configMap or secret with its own items.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-build\nk config set-context --current --namespace=raven\nk get cm,secret",
+      "explain": "Switch to the task's context and make raven the default namespace. Listing the ConfigMap and Secret confirms the exact names (banner, api-key) before you type them into YAML."
+    },
+    {
+      "cmd": "k run gateway --image=nginx:1.27-alpine $do > /opt/course/12/pod.yaml\nvim /opt/course/12/pod.yaml",
+      "explain": "The generator writes a valid Pod skeleton with apiVersion, kind and a container; the container is named gateway, so rename it to web. Then add initContainers (a sibling of containers), the two volumeMounts blocks and the volumes list. The finished file is in the next step."
+    },
+    {
+      "cmd": "cat <<'EOF' > /opt/course/12/pod.yaml\napiVersion: v1\nkind: Pod\nmetadata:\n  name: gateway\n  namespace: raven\nspec:\n  initContainers:\n  - name: wait-for-config\n    image: busybox:1.36\n    command: [\"sh\", \"-c\", \"until [ -f /cfg/motd ]; do sleep 1; done\"]\n    volumeMounts:\n    - name: cfg\n      mountPath: /cfg\n  - name: render\n    image: busybox:1.36\n    command: [\"sh\", \"-c\", \"cat /cfg/motd > /work/index.html\"]\n    volumeMounts:\n    - name: cfg\n      mountPath: /cfg\n    - name: work\n      mountPath: /work\n  containers:\n  - name: web\n    image: nginx:1.27-alpine\n    ports:\n    - containerPort: 80\n    volumeMounts:\n    - name: work\n      mountPath: /usr/share/nginx/html\n  volumes:\n  - name: work\n    emptyDir: {}\n  - name: cfg\n    projected:\n      sources:\n      - configMap:\n          name: banner\n          items:\n          - key: motd\n            path: motd\n      - secret:\n          name: api-key\n          items:\n          - key: key\n            path: api.key\nEOF\nk apply -f /opt/course/12/pod.yaml",
+      "explain": "The complete file. initContainers is a list and its order is the start order. The projected volume is one entry under volumes with a sources list: a configMap source keyed by name and a secret source keyed by name (not secretName, which belongs to the plain secret volume type); each items entry maps a key to a file path inside the mount. Both init containers mount cfg; render additionally mounts work, and web mounts the same work under nginx's document root."
+    },
+    {
+      "cmd": "k get pod gateway -w",
+      "explain": "Watch the staged start: Init:0/2 while wait-for-config runs (it exits immediately because /cfg/motd exists), Init:1/2 while render runs, PodInitializing, then Running 1/1. If it sits at Init:0/2, wait-for-config cannot see /cfg/motd: the projected volume is missing from that init container. Ctrl-C to stop the watch."
+    },
+    {
+      "cmd": "k exec gateway -c web -- cat /usr/share/nginx/html/index.html > /opt/course/12/index.txt\ncat -A /opt/course/12/index.txt; echo",
+      "explain": "The Pod has three containers, so -c web names the one to exec into; without it kubectl defaults to the first regular container and prints a 'Defaulted container' notice on stderr. The > is read by the node's shell, so the file lands on the node. The content is welcome to raven with no newline, because the ConfigMap value had none; that is correct, do not edit the file."
+    },
+    {
+      "cmd": "k get pod gateway -o jsonpath='{.spec.initContainers[0].name},{.spec.initContainers[1].name}{\"\\n\"}' > /opt/course/12/order.txt\ncat -A /opt/course/12/order.txt",
+      "explain": "Read the names from the cluster in list order with the comma as literal jsonpath text, and the {\"\\n\"} closes the line. The file reads wait-for-config,render$. Typing it by hand is fine too, as long as there are no spaces around the comma."
+    }
+  ],
+  "lessons": [
+    "initContainers is an ordered list: each one must exit 0 before the next starts, and Init:N/M in STATUS tells you which one you are waiting on.",
+    "A volume is declared once under spec.volumes and mounted per container; an init container that reads a file must mount the volume itself, mounting it in the main container does nothing for it.",
+    "projected is one volume with a sources list; each source is a configMap or secret with name and optional items (key -> path).",
+    "Writer and reader share a file only when both mount the same volume name; the mountPaths can differ.",
+    "k exec on a multi-container Pod: always pass -c <container>, the exam names which container.",
+    "Write requested strings in the exact shape asked (comma-separated, no spaces) and verify with cat -A."
+  ],
+  "commonMistakes": [
+    "Forgetting -n raven or the set-context step, so the Pod is created in app-build where the ConfigMap and Secret do not exist and it sits in Init:0/2 forever with FailedMount events (configmap \"banner\" not found).",
+    "Mounting cfg only in web: wait-for-config never sees /cfg/motd and the Pod stays Init:0/2.",
+    "Using two volumes (configMap and secret) instead of one projected volume, which fails the volume type check.",
+    "Writing secretName under projected.sources[].secret; the projected form uses name, and the API server rejects the unknown field.",
+    "Putting render before wait-for-config, so order.txt and the exit sequence are reversed.",
+    "Running k exec gateway -- cat ... without -c web and trusting the 'Defaulted container' guess instead of naming the container the task specifies.",
+    "Fixing the Pod with k edit after a wrong apply: initContainers and volumes are immutable, so delete with $now and re-apply the corrected file instead of looping on Conflict errors."
+  ]
+}

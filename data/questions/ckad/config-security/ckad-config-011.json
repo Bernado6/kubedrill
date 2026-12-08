@@ -1,0 +1,131 @@
+{
+  "id": "ckad-config-011",
+  "exam": "CKAD",
+  "domain": "Configuration and Security",
+  "topic": "Immutable ConfigMap and a Secret written with stringData",
+  "set": 12,
+  "taskInSet": 1,
+  "weightPercent": 6,
+  "capMinutes": 8,
+  "kind": "fix-the-broken-thing",
+  "context": "k8s-config",
+  "namespace": "copper",
+  "tags": [
+    "configmap",
+    "immutable",
+    "envFrom",
+    "rollout-restart",
+    "secret",
+    "stringData",
+    "base64",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "immutable-configmap-delete-and-recreate",
+    "env-from-configmap-needs-pod-restart",
+    "secret-stringdata-is-write-only"
+  ],
+  "setup": "kubectl config use-context k8s-config\nkubectl create ns copper 2>/dev/null\nkubectl label ns copper ckad=practice --overwrite\nkubectl -n copper delete deploy portal --ignore-not-found\nkubectl -n copper delete cm feature-flags --ignore-not-found\nkubectl -n copper delete secret portal-session --ignore-not-found\nrm -f /opt/course/11/error.txt /opt/course/11/secret.yaml /opt/course/11/cookie.txt\nkubectl apply -f - <<'YAML'\napiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: feature-flags\n  namespace: copper\nimmutable: true\ndata:\n  DARK_MODE: \"false\"\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: portal\n  namespace: copper\nspec:\n  replicas: 2\n  selector:\n    matchLabels:\n      app: portal\n  template:\n    metadata:\n      labels:\n        app: portal\n    spec:\n      containers:\n      - name: nginx\n        image: nginx:1.27-alpine\n        envFrom:\n        - configMapRef:\n            name: feature-flags\nYAML\nkubectl -n copper rollout status deploy portal --timeout=180s\nclear && echo \"Set 12 Task 1 ready. Start your timer.\"",
+  "situation": "Deployment portal in Namespace copper runs **two nginx Pods** that read their feature flags from ConfigMap feature-flags through `envFrom`. The team wants dark mode switched on, but every attempt to edit the ConfigMap is **refused by the API server**. They also need a session Secret that is **readable in the manifest** they keep on disk.",
+  "requirements": [
+    {
+      "title": "Flip the flag on an immutable ConfigMap",
+      "text": "Try to change `DARK_MODE` to `true` in ConfigMap feature-flags with `kubectl edit` or `kubectl patch`, and write the **key phrase** of the refusal, exactly `field is immutable`, as the **only line** of /opt/course/11/error.txt. Then make the change anyway: ConfigMap feature-flags must end up with `DARK_MODE: \"true\"`, **the same name** and **still `immutable: true`**.",
+      "warn": "**Do not change** the Deployment's replica count, image or `envFrom` reference."
+    },
+    {
+      "title": "Make the Pods see it",
+      "text": "**Every** Pod of Deployment portal must have the environment variable `DARK_MODE` set to `true`, so `kubectl exec <pod> -- printenv DARK_MODE` prints `true` in each of them."
+    },
+    {
+      "title": "Write a Secret with stringData",
+      "text": "Write a Secret manifest to /opt/course/11/secret.yaml for a Secret named portal-session in Namespace copper that uses the **`stringData`** field (not `data`) with key `cookie-key` and plain-text value `k9v-2026-portal`. Apply it."
+    },
+    {
+      "title": "Read the value back",
+      "text": "Write the output of `kubectl get secret portal-session -o jsonpath='{.data.cookie-key}' | base64 -d` to /opt/course/11/cookie.txt."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-config", "kind": "value" },
+    { "label": "Namespace", "value": "copper", "kind": "resource" },
+    { "label": "ConfigMap", "value": "feature-flags", "kind": "resource" },
+    { "label": "ConfigMap key", "value": "DARK_MODE=true", "kind": "value" },
+    { "label": "Deployment", "value": "portal", "kind": "resource" },
+    { "label": "Secret", "value": "portal-session", "kind": "resource" },
+    { "label": "Secret key", "value": "cookie-key", "kind": "value" },
+    { "label": "Secret value", "value": "k9v-2026-portal", "kind": "value" },
+    { "label": "Error phrase", "value": "field is immutable", "kind": "value" },
+    { "label": "File 1", "value": "/opt/course/11/error.txt", "kind": "path" },
+    { "label": "File 2", "value": "/opt/course/11/secret.yaml", "kind": "path" },
+    { "label": "File 3", "value": "/opt/course/11/cookie.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- configmap\"; kubectl -n copper get cm feature-flags -o jsonpath='immutable={.immutable} DARK_MODE={.data.DARK_MODE}{\"\\n\"}'\necho \"--- deployment\"; kubectl -n copper get deploy portal -o jsonpath='{.spec.replicas} {.status.availableReplicas} {.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].envFrom[0].configMapRef.name}{\"\\n\"}'\necho \"--- pods\"; kubectl -n copper get pods -l app=portal\necho \"--- DARK_MODE in every pod\"; for p in $(kubectl -n copper get pods -l app=portal -o name); do kubectl -n copper exec $p -- printenv DARK_MODE; done\necho \"--- error.txt\"; cat -A /opt/course/11/error.txt\necho \"--- secret.yaml\"; grep -nE 'kind:|^data:|stringData:|cookie-key' /opt/course/11/secret.yaml\necho \"--- secret\"; kubectl -n copper get secret portal-session -o jsonpath='{.type} {.data.cookie-key}{\"\\n\"}'\necho \"--- cookie.txt\"; cat -A /opt/course/11/cookie.txt; echo; wc -c < /opt/course/11/cookie.txt",
+  "passCriteria": [
+    "configmap: immutable=true DARK_MODE=true",
+    "deployment: 2 2 nginx:1.27-alpine feature-flags",
+    "pods: exactly two portal Pods, both Running, none Terminating",
+    "DARK_MODE in every pod: two lines, both true",
+    "error.txt: field is immutable$ and nothing else",
+    "secret.yaml: a kind: Secret line, a stringData: line and cookie-key: k9v-2026-portal; no top-level data: line",
+    "secret: Opaque azl2LTIwMjYtcG9ydGFs",
+    "cookie.txt: k9v-2026-portal (no $ because base64 -d emits no newline; a trailing newline is tolerated), byte count 15 or 16"
+  ],
+  "method": "An immutable ConfigMap can never be updated in place: the API refuses every edit, patch or apply with 'field is immutable', so the only route is delete and recreate with the same name. Pods that take ConfigMap values through env or envFrom read them once at container start, so after the recreate the Deployment needs a restart to pick the new value up. For the Secret, stringData is a write-only convenience: you type plain text, the API base64-encodes it into data and stringData disappears from the stored object.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-config\nk config set-context --current --namespace=copper",
+      "explain": "Switch context and make copper the default namespace, so the recreate, the restart and the Secret all land in copper rather than default."
+    },
+    {
+      "cmd": "k patch cm feature-flags -p '{\"data\":{\"DARK_MODE\":\"true\"}}'",
+      "explain": "The quickest way to trigger the refusal without opening vim. The API answers 'The ConfigMap \"feature-flags\" is invalid: data: Forbidden: field is immutable when `immutable` is set'. k edit shows the same message after :wq."
+    },
+    {
+      "cmd": "echo 'field is immutable' > /opt/course/11/error.txt\ncat -A /opt/course/11/error.txt",
+      "explain": "Writes exactly the requested phrase as one line. Doing this before the fix means the evidence is captured while the message is on screen."
+    },
+    {
+      "cmd": "k get cm feature-flags -o yaml | yq '.data.DARK_MODE = \"true\" | del(.metadata.resourceVersion, .metadata.uid, .metadata.creationTimestamp)' > /opt/course/11/cm.yaml\ncat /opt/course/11/cm.yaml",
+      "explain": "Builds the replacement from the live object so name, namespace and immutable: true are kept, while the value is flipped and the server-owned fields are stripped. Without stripping, a later apply or replace can hit a resourceVersion Conflict. Writing it by hand is equally fine: apiVersion v1, kind ConfigMap, metadata.name, immutable: true, data.DARK_MODE: \"true\"."
+    },
+    {
+      "cmd": "k replace --force -f /opt/course/11/cm.yaml\nk get cm feature-flags -o jsonpath='{.immutable} {.data.DARK_MODE}{\"\\n\"}'",
+      "explain": "replace --force deletes the object and creates it again from the file in one command, which is exactly what an immutable ConfigMap needs. k delete cm feature-flags followed by k apply -f does the same in two steps. The jsonpath confirms immutable is still true and the value is now true."
+    },
+    {
+      "cmd": "k rollout restart deploy portal\nk rollout status deploy portal",
+      "explain": "The Pod template did not change, so no rollout happened on its own; the running Pods still hold DARK_MODE=false in their environment. rollout restart stamps a restartedAt annotation on the template, which rolls out fresh Pods that read the new ConfigMap at start."
+    },
+    {
+      "cmd": "for p in $(k get pods -l app=portal -o name); do k exec $p -- printenv DARK_MODE; done",
+      "explain": "Checks every Pod, not just one. The requirement says every Pod, and a half-finished rollout leaves one old Pod on false."
+    },
+    {
+      "cmd": "cat <<'EOF' > /opt/course/11/secret.yaml\napiVersion: v1\nkind: Secret\nmetadata:\n  name: portal-session\n  namespace: copper\ntype: Opaque\nstringData:\n  cookie-key: k9v-2026-portal\nEOF\nk apply -f /opt/course/11/secret.yaml",
+      "explain": "stringData takes plain text, so no base64 step is needed and the file on disk stays readable. k explain secret.stringData describes it if the field name slips your mind. The namespace is in the manifest, so the file applies correctly even from another default namespace."
+    },
+    {
+      "cmd": "k get secret portal-session -o jsonpath='{.data.cookie-key}' | base64 -d > /opt/course/11/cookie.txt\ncat -A /opt/course/11/cookie.txt; echo",
+      "explain": "The stored object has only data (base64) and no stringData, so the readback goes through data and base64 -d. The decoded value has no trailing newline, hence no $ in cat -A; the extra echo just moves the prompt to a new line."
+    }
+  ],
+  "lessons": [
+    "immutable: true blocks every update to data, binaryData and the immutable field itself; delete and recreate (k replace --force -f) is the only way to change the value.",
+    "Env and envFrom values are read at container start; after changing a ConfigMap, k rollout restart deploy is required for Pods to see them (mounted volumes refresh on their own, env never does).",
+    "Build a replacement from live YAML only after stripping resourceVersion, uid and creationTimestamp, or write the small manifest by hand.",
+    "stringData is write-only: you submit plain text, the API stores base64 in data, and k get never shows stringData again.",
+    "Reading a Secret back is always {.data.<key>} piped through base64 -d; a key with a hyphen works unquoted in jsonpath.",
+    "Verify the requirement as stated: 'every Pod' means loop over the Pods, not exec into one."
+  ],
+  "commonMistakes": [
+    "Running k edit cm without -n copper or without setting the namespace, then wondering why the ConfigMap is NotFound.",
+    "Saving k get cm -o yaml, editing the value and applying it back: the apply fails on immutability, and if the ConfigMap is first deleted the stale resourceVersion causes a Conflict.",
+    "Dropping immutable: true from the recreated ConfigMap so it is mutable again, failing the 'still immutable' requirement.",
+    "Recreating the ConfigMap and stopping there: the two running Pods still print DARK_MODE=false because nothing restarted them.",
+    "Writing the whole error line or a paraphrase instead of exactly field is immutable, so cat -A does not match.",
+    "Putting the base64 string under stringData or the plain text under data; data must be base64, stringData must be plain.",
+    "Typing the heredoc with unbalanced quotes and ending up at a > prompt; Ctrl-C and retype."
+  ]
+}

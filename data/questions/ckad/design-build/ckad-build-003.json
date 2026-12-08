@@ -1,0 +1,121 @@
+{
+  "id": "ckad-build-003",
+  "exam": "CKAD",
+  "domain": "Design and Build",
+  "topic": "Fix a Pod whose init container never completes and whose shared volume is not shared",
+  "set": 3,
+  "taskInSet": 3,
+  "weightPercent": 7,
+  "capMinutes": 8,
+  "kind": "fix-the-broken-thing",
+  "context": "k8s-build",
+  "namespace": "osprey",
+  "tags": [
+    "init-container",
+    "emptyDir",
+    "multi-container",
+    "pod-immutability",
+    "replace-force",
+    "debugging",
+    "output-file"
+  ],
+  "requires": {},
+  "concepts": [
+    "init-containers-run-to-completion",
+    "shared-emptydir-same-volume-name",
+    "pod-spec-immutability-replace-force"
+  ],
+  "setup": "kubectl config use-context k8s-build\nkubectl create ns osprey 2>/dev/null\nkubectl label ns osprey ckad=practice --overwrite\nkubectl -n osprey delete pod page-builder --ignore-not-found --force --grace-period=0 2>/dev/null\nkubectl apply -f - <<'YAML'\napiVersion: v1\nkind: Pod\nmetadata:\n  name: page-builder\n  namespace: osprey\n  labels:\n    app: page-builder\nspec:\n  initContainers:\n  - name: render\n    image: busybox:1.36\n    command: [\"sh\", \"-c\", \"echo '<h1>osprey landing page</h1>' > /work/index.html; echo rendered; tail -f /dev/null\"]\n    volumeMounts:\n    - name: work\n      mountPath: /work\n  containers:\n  - name: web\n    image: nginx:1.27-alpine\n    ports:\n    - containerPort: 80\n    volumeMounts:\n    - name: html\n      mountPath: /usr/share/nginx/html\n  volumes:\n  - name: work\n    emptyDir: {}\n  - name: html\n    emptyDir: {}\nYAML\nsleep 5\nclear && echo \"Task 3 ready. Start your timer.\"",
+  "situation": "Pod page-builder in Namespace osprey uses an init container to **render a landing page** into a shared volume that nginx then serves. The Pod has been stuck for an hour and **nginx never started**.",
+  "requirements": [
+    {
+      "title": "Record the status first",
+      "text": "Before changing anything, write the **STATUS column** of `kubectl get pods` for page-builder, exactly as you found it, as one line to /opt/course/3/status.txt."
+    },
+    {
+      "title": "Make the init container finish",
+      "text": "Fix Pod page-builder so that init container render **runs to completion with exit code 0** and the Pod reaches `Running` with **1/1** Ready and **0 restarts**.",
+      "warn": "**Keep** the init container (same name render, same image). Do **not** change any image and do **not** turn the Pod into a Deployment."
+    },
+    {
+      "title": "Serve the rendered page",
+      "text": "Container web must serve the file written by render: `curl -s localhost` **inside container web** must return `<h1>osprey landing page</h1>`."
+    },
+    {
+      "title": "Same name, same namespace",
+      "text": "The Pod must still be called page-builder in Namespace osprey and keep its label `app=page-builder`."
+    }
+  ],
+  "names": [
+    { "label": "Context", "value": "k8s-build", "kind": "value" },
+    { "label": "Namespace", "value": "osprey", "kind": "resource" },
+    { "label": "Pod", "value": "page-builder", "kind": "resource" },
+    { "label": "Init container", "value": "render", "kind": "resource" },
+    { "label": "Main container", "value": "web", "kind": "resource" },
+    { "label": "Expected page", "value": "<h1>osprey landing page</h1>", "kind": "value" },
+    { "label": "File", "value": "/opt/course/3/status.txt", "kind": "path" }
+  ],
+  "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- status.txt\"; cat -A /opt/course/3/status.txt\necho \"--- pod: phase ready restarts label\"; kubectl -n osprey get pod page-builder -o jsonpath='{.status.phase} {.status.containerStatuses[0].ready} {.status.containerStatuses[0].restartCount} {.metadata.labels.app}{\"\\n\"}'\necho \"--- init: name image exitCode\"; kubectl -n osprey get pod page-builder -o jsonpath='{.spec.initContainers[0].name} {.spec.initContainers[0].image} {.status.initContainerStatuses[0].state.terminated.exitCode}{\"\\n\"}'\necho \"--- images: init / main\"; kubectl -n osprey get pod page-builder -o jsonpath='{.spec.initContainers[*].image} / {.spec.containers[*].image}{\"\\n\"}'\necho \"--- mounts: init / web\"; kubectl -n osprey get pod page-builder -o jsonpath='{range .spec.initContainers[0].volumeMounts[*]}{.name}:{.mountPath} {end}/ {range .spec.containers[0].volumeMounts[*]}{.name}:{.mountPath} {end}{\"\\n\"}'\necho \"--- served page\"; kubectl -n osprey exec page-builder -c web -- curl -s localhost\necho \"--- owner (must be empty)\"; kubectl -n osprey get pod page-builder -o jsonpath='{.metadata.ownerReferences}{\"\\n\"}'",
+  "passCriteria": [
+    "context: k8s-build",
+    "status.txt: Init:0/1$",
+    "pod: Running true 0 page-builder",
+    "init: render busybox:1.36 0",
+    "images: busybox:1.36 / nginx:1.27-alpine",
+    "mounts: the init mount and the web mount name the same volume, e.g. work:/work / work:/usr/share/nginx/html",
+    "served page: <h1>osprey landing page</h1>",
+    "owner: empty (still a bare Pod)"
+  ],
+  "method": "Init:0/1 means the first init container has not finished, so look at that container first: its logs tell you whether it did its work and then hung. Then check the hand-off: a shared file only appears in the main container if both containers mount the same volume name, so compare the two volumeMounts side by side. Init containers and volumes are immutable on a live Pod, so dump the YAML, fix it, and recreate the Pod in one step with k replace --force.",
+  "solution": [
+    {
+      "cmd": "kubectl config use-context k8s-build\nk config set-context --current --namespace=osprey\nk get pod page-builder",
+      "explain": "Context and namespace, then the listing. STATUS shows Init:0/1: zero of one init containers finished, so the main container has not even been created yet."
+    },
+    {
+      "cmd": "echo 'Init:0/1' > /opt/course/3/status.txt\ncat -A /opt/course/3/status.txt",
+      "explain": "Write the evidence before fixing; the status disappears the moment the Pod is recreated. cat -A confirms there is a single line ending in $ with no stray spaces."
+    },
+    {
+      "cmd": "k logs page-builder -c render",
+      "explain": "-c picks the init container. The log shows 'rendered' and then nothing: the file was written, but the command ends with tail -f /dev/null, which never exits. An init container must exit 0 for the Pod to move on; one that runs forever blocks it indefinitely."
+    },
+    {
+      "cmd": "k get pod page-builder -o yaml | grep -B1 -A2 volumeMounts",
+      "explain": "Second fault, visible only when you compare both sides: render writes into volume work, but web mounts a different volume, html. Even once the init container exits, nginx would serve an empty directory (403), not the rendered page."
+    },
+    {
+      "cmd": "k get pod page-builder -o yaml > /opt/course/3/pod.yaml\nvim /opt/course/3/pod.yaml",
+      "explain": "Pod initContainers and volumes cannot be edited in place (k edit would be rejected), so work on a file. In vim: delete '; tail -f /dev/null' from the init command, and change the web volumeMount name from html to work so both containers share one emptyDir. The unused html volume can stay or go."
+    },
+    {
+      "cmd": "k replace --force -f /opt/course/3/pod.yaml",
+      "explain": "replace --force deletes the Pod and recreates it from the file in one command, and it clears the stale resourceVersion for you. If you prefer k delete pod page-builder $now followed by k apply -f, first remove metadata.resourceVersion and metadata.uid or the create is rejected."
+    },
+    {
+      "cmd": "k get pod page-builder -w",
+      "explain": "Watch it go Init:0/1 -> PodInitializing -> Running 1/1 within a few seconds. Ctrl-C to stop the watch."
+    },
+    {
+      "cmd": "k exec page-builder -c web -- curl -s localhost",
+      "explain": "nginx:alpine ships curl, so this proves end to end that the rendered file sits in the directory nginx serves. Expected output: <h1>osprey landing page</h1>."
+    }
+  ],
+  "lessons": [
+    "Init:N/M in STATUS means init container N+1 has not exited; read its logs with k logs <pod> -c <init>.",
+    "An init container must terminate with exit 0; anything that blocks (tail -f, sleep infinity, a server) is the wrong container type.",
+    "A shared file needs the same volume name in both containers' volumeMounts; the mountPath may differ, the name may not.",
+    "Live Pods cannot change initContainers or volumes: dump, edit, k replace --force -f.",
+    "Record the status before you fix; the fix erases the evidence.",
+    "Inspect both sides of a hand-off (writer mount and reader mount), not just the side that looks broken."
+  ],
+  "commonMistakes": [
+    "Fixing only the hanging command and leaving the two different volumes, so nginx returns 403.",
+    "Trying k edit on the Pod and getting 'Forbidden: pod updates may not change fields other than ...', then losing time.",
+    "Deleting the Pod and applying the dumped YAML without removing resourceVersion/uid, getting 'resourceVersion should not be set on objects to be created'.",
+    "Recreating the Pod as a Deployment so the ownerReferences check fails.",
+    "Recording Pending or Running in status.txt instead of the Init:0/1 actually shown.",
+    "Forgetting -n osprey so k get pod page-builder reports NotFound and you think it was deleted.",
+    "Replacing the init container with a plain container, which never makes the Pod 1/1 Ready."
+  ]
+}
