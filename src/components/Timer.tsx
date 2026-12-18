@@ -14,17 +14,22 @@ export function timerTone(elapsedSeconds: number, capMinutes: number): "ok" | "w
   return "ok";
 }
 
-/** Sticky stopwatch bar. Amber at 80% of the cap, red at the cap. */
+/** Seconds left to the cap (never below zero) and seconds over it (zero until the cap passes). */
+export function remaining(elapsedSeconds: number, capMinutes: number): { left: number; over: number } {
+  const cap = capMinutes * 60;
+  return { left: Math.max(0, cap - elapsedSeconds), over: Math.max(0, elapsedSeconds - cap) };
+}
+
+/** Sticky countdown bar. Counts down to the cap, amber at 80%, red and "over by" past it. */
 export function Timer({ timer, capMinutes, label = "Task timer" }: Props) {
   const tone = timerTone(timer.elapsed, capMinutes);
-  const over = timer.elapsed - capMinutes * 60;
+  const { left, over } = remaining(timer.elapsed, capMinutes);
   return (
     <div className={`timer tone-${tone}`} role="timer" aria-live="off">
       <span className="timer-label">{label}</span>
-      <span className="timer-clock">{fmtClock(timer.elapsed)}</span>
+      <span className="timer-clock">{fmtClock(left)}</span>
       <span className="timer-cap">
-        cap {capMinutes}:00
-        {over > 0 && <strong> · over by {fmtClock(over)}</strong>}
+        {over > 0 ? <strong>over by {fmtClock(over)}</strong> : `left of ${capMinutes}:00`}
       </span>
       <span className="timer-actions">
         <button type="button" className="btn btn-primary" onClick={timer.toggle}>

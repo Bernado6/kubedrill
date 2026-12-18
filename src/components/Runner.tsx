@@ -13,7 +13,7 @@ import { CheckOutput } from "./CheckOutput";
 import { CodeBlock } from "./CodeBlock";
 import { Report } from "./Report";
 import { Chip, RichText } from "./RichText";
-import { Timer, timerTone } from "./Timer";
+import { remaining, Timer, timerTone } from "./Timer";
 import { TrapChecklist } from "./TrapChecklist";
 import { YourTraps } from "./YourTraps";
 
@@ -441,7 +441,9 @@ export function Runner(p: RunnerProps) {
               {skipped.has(current.id) && <span className="muted"> (returned after skip)</span>}
             </h2>
             <span className={`mono tone-${timerTone(taskElapsed, current.capMinutes)}`}>
-              this task {fmtClock(taskElapsed)} / cap {current.capMinutes}:00
+              {remaining(taskElapsed, current.capMinutes).over > 0
+                ? `this task over its cap by ${fmtClock(remaining(taskElapsed, current.capMinutes).over)}`
+                : `this task ${fmtClock(remaining(taskElapsed, current.capMinutes).left)} left of ${current.capMinutes}:00`}
             </span>
           </div>
           <p className="mono muted tiny">
