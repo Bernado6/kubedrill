@@ -124,6 +124,7 @@ A personal reference and redo tool. Each question is a drill task I actually pra
 | `names` | `{label, value, kind}[]`, optional | "Names and paths" table; `kind` is `resource`, `path` or `value`. Derived from context, namespace and paths when empty |
 | `checks` | string | Bash block whose output proves pass/fail |
 | `passCriteria` | string[] | What a passing check output looks like |
+| `grading` | `{req, label, cmd, expect}[]`, optional | Machine assertions behind the Check step's "Check my work": `req` is the 1-based requirement, `cmd` runs on the node, `expect` is one or more of `equals`, `matches` (JS regex), `contains`, `lines`. A requirement passes when all its checks pass; requirements without checks stay hand-marked. Written when a set is first drilled (Set 1 and `ckad-build-001` done 18 Dec 2026) |
 | `method` | string | The reasoning pattern for this kind of task |
 | `solution` | `{cmd, explain, docs?}[]` | Fastest reference solution, every step explained. `explain` uses the requirement markup (names become chips) and **file contents go in a fenced block**, never inline prose: ` ```yaml /opt/course/3/deny.yaml ` … ` ``` ` (the word after the language is the panel title). `docs` is `{title, url}[]` pointing at the exact kubernetes.io or helm.sh section for that step |
 | `docs` | `{title, url}[]`, optional | Hand-picked docs for the whole task; the app adds tag-derived pages from `src/lib/docs.ts` after them |

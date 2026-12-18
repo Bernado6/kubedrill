@@ -125,6 +125,50 @@
     "service untouched: 80 8080",
     "result.txt: shop: REACHED$ then crawler: BLOCKED$ (two lines, nothing else)"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "deny policy: selects app=catalog, Ingress, no allow rules",
+      "cmd": "kubectl -n earth get netpol catalog-default-deny -o jsonpath='{.spec.podSelector.matchLabels.app} {.spec.policyTypes} ingress={.spec.ingress}'",
+      "expect": { "equals": "catalog [\"Ingress\"] ingress=" }
+    },
+    {
+      "req": 1,
+      "label": "Deployment, Service and client labels untouched",
+      "cmd": "kubectl -n earth get deploy catalog -o jsonpath='gen={.metadata.generation} '; kubectl -n earth get svc catalog -o jsonpath='{.spec.ports[0].port}/{.spec.ports[0].targetPort} '; kubectl -n earth get pod shop crawler -o jsonpath='{range .items[*]}{.metadata.labels.role} {end}'",
+      "expect": { "equals": "gen=1 80/8080 shop crawler" }
+    },
+    {
+      "req": 2,
+      "label": "allow policy: catalog Pods, from role=shop, TCP 8080",
+      "cmd": "kubectl -n earth get netpol catalog-allow-shop -o jsonpath='{.spec.podSelector.matchLabels.app} {.spec.ingress[0].from[0].podSelector.matchLabels.role} {.spec.ingress[0].ports[0].port} {.spec.ingress[0].ports[0].protocol}'",
+      "expect": { "equals": "catalog shop 8080 TCP" }
+    },
+    {
+      "req": 2,
+      "label": "one rule with one from and one port; two policies in earth",
+      "cmd": "kubectl -n earth get netpol catalog-allow-shop -o jsonpath='{range .spec.ingress[*]}r{end} {range .spec.ingress[0].from[*]}f{end} {range .spec.ingress[0].ports[*]}p{end} '; kubectl -n earth get netpol --no-headers | wc -l",
+      "expect": { "equals": "r f p 2" }
+    },
+    {
+      "req": 3,
+      "label": "shop reaches catalog",
+      "cmd": "kubectl -n earth exec shop -- wget -qO- -T 3 http://catalog/hostname >/dev/null 2>&1 && echo REACHED || echo BLOCKED",
+      "expect": { "equals": "REACHED" }
+    },
+    {
+      "req": 3,
+      "label": "crawler is blocked",
+      "cmd": "kubectl -n earth exec crawler -- wget -qO- -T 3 http://catalog/hostname >/dev/null 2>&1 && echo REACHED || echo BLOCKED",
+      "expect": { "equals": "BLOCKED" }
+    },
+    {
+      "req": 4,
+      "label": "result.txt has exactly the two lines",
+      "cmd": "cat /opt/course/3/result.txt",
+      "expect": { "lines": ["shop: REACHED", "crawler: BLOCKED"] }
+    }
+  ],
   "method": "A NetworkPolicy selects Pods with podSelector; once any policy selects a Pod, that Pod only accepts what some policy allows, so a policy with no ingress rules is a deny and a second policy adds the allow. Read the labels of both sides first (catalog Pods and the client Pods) and the port the container listens on, because the policy port is the Pod port, never the Service port. Prove the result from inside Pods with k exec; the node is not subject to Pod NetworkPolicy.",
   "solution": [
     {

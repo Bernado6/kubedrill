@@ -10,7 +10,7 @@
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
-    "validate": "node scripts/validate.ts",
+    "validate": "node scripts/validate.ts && node scripts/grade-selftest.ts",
     "blocks": "node scripts/export-blocks.ts"
   },
   "dependencies": {

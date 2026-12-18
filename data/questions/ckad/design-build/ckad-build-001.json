@@ -68,6 +68,50 @@
     "pods carry tier=batch: 4",
     "succeeded.txt: 4$ (single line, just the number)"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "Job in heron with the image and command",
+      "cmd": "kubectl -n heron get job digest-run -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].command}'",
+      "expect": { "equals": "busybox:1.36 [\"sh\",\"-c\",\"echo processing on $(hostname); sleep 3\"]" }
+    },
+    {
+      "req": 2,
+      "label": "completions and parallelism",
+      "cmd": "kubectl -n heron get job digest-run -o jsonpath='{.spec.completions} {.spec.parallelism}'",
+      "expect": { "equals": "4 2" }
+    },
+    {
+      "req": 3,
+      "label": "backoffLimit, activeDeadlineSeconds, restartPolicy",
+      "cmd": "kubectl -n heron get job digest-run -o jsonpath='{.spec.backoffLimit} {.spec.activeDeadlineSeconds} {.spec.template.spec.restartPolicy}'",
+      "expect": { "equals": "2 90 OnFailure" }
+    },
+    {
+      "req": 4,
+      "label": "tier label on the Pod template",
+      "cmd": "kubectl -n heron get job digest-run -o jsonpath='{.spec.template.metadata.labels.tier}'",
+      "expect": { "equals": "batch" }
+    },
+    {
+      "req": 4,
+      "label": "Pods of the Job carrying tier=batch (4 or more)",
+      "cmd": "kubectl -n heron get pods -l tier=batch,batch.kubernetes.io/job-name=digest-run --no-headers 2>/dev/null | wc -l",
+      "expect": { "matches": "^\\s*([4-9]|[1-9][0-9]+)$" }
+    },
+    {
+      "req": 5,
+      "label": "Job still present, Complete, 4 succeeded, no TTL",
+      "cmd": "kubectl -n heron get job digest-run -o jsonpath='{.status.succeeded} {.status.conditions[?(@.type==\"Complete\")].status} ttl={.spec.ttlSecondsAfterFinished}'",
+      "expect": { "equals": "4 True ttl=" }
+    },
+    {
+      "req": 5,
+      "label": "succeeded.txt holds the number alone",
+      "cmd": "cat /opt/course/1/succeeded.txt",
+      "expect": { "lines": ["4"] }
+    }
+  ],
   "method": "A Job is a Pod template plus run-control fields that all live directly under spec: completions (how many successes), parallelism (how many at once), backoffLimit (how many retries), activeDeadlineSeconds (wall-clock cap). Generate the skeleton with k create job --dry-run so the apiVersion, kind and command array are right, then add the four numbers and fix the restartPolicy in the editor. Only Never and OnFailure are legal for a Job's Pods; the generator picks Never, so read what it wrote before applying.",
   "solution": [
     {

@@ -134,6 +134,55 @@ export const nameSchema = z.strictObject({
 });
 export type NameEntry = z.infer<typeof nameSchema>;
 
+/**
+ * What a grading command's output must look like. Output is trimmed first.
+ *   equals    the whole output, exactly
+ *   matches   a JS regular expression tested against the whole output (no flags; use \n for line breaks)
+ *   contains  a substring
+ *   lines     the exact lines, trailing whitespace and trailing blank lines ignored
+ * At least one must be given; all given must hold.
+ */
+export const expectSchema = z
+  .strictObject({
+    equals: z.string().optional(),
+    matches: z.string().optional(),
+    contains: z.string().min(1).optional(),
+    lines: z.array(z.string()).optional(),
+  })
+  .refine((e) => e.equals !== undefined || e.matches !== undefined || e.contains !== undefined || e.lines !== undefined, {
+    message: "expect needs at least one of equals, matches, contains, lines",
+  })
+  .refine(
+    (e) => {
+      if (e.matches === undefined) return true;
+      try {
+        new RegExp(e.matches);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: "matches is not a valid regular expression" },
+  );
+export type Expect = z.infer<typeof expectSchema>;
+
+/**
+ * One machine-checkable assertion behind a requirement. The app runs `cmd` in
+ * the lab terminal on the node and compares its output with `expect`. A
+ * requirement passes when every check pointing at it passes; requirements
+ * with no checks stay hand-marked. Grading is always on cluster state.
+ */
+export const gradeCheckSchema = z.strictObject({
+  /** 1-based index into `requirements`. */
+  req: z.number().int().positive(),
+  /** What is being looked at, in a few words: "Service type, ports and selector". */
+  label: z.string().min(1),
+  /** Bash, run on the node with the task's kubeconfig; stdout and stderr are both read. */
+  cmd: z.string().min(1),
+  expect: expectSchema,
+});
+export type GradeCheck = z.infer<typeof gradeCheckSchema>;
+
 export const ID_PATTERN = /^(ckad|cka|cks)-[a-z]+-\d{3}$/;
 
 export const questionSchema = z
@@ -156,6 +205,8 @@ export const questionSchema = z
     names: z.array(nameSchema).default([]),
     checks: z.string().min(1),
     passCriteria: z.array(z.string().min(1)).min(1),
+    /** Machine-checkable assertions for the Check step; empty means hand-marked. */
+    grading: z.array(gradeCheckSchema).default([]),
     method: z.string().min(1),
     solution: z.array(solutionStepSchema).min(1),
     lessons: z.array(z.string().min(1)),
@@ -192,6 +243,15 @@ export const questionSchema = z
         message: `CKAD domain must be one of: ${CKAD_DOMAINS.join(", ")}`,
       });
     }
+    q.grading.forEach((g, i) => {
+      if (g.req > q.requirements.length) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["grading", i, "req"],
+          message: `req ${g.req} but the task has ${q.requirements.length} requirement(s)`,
+        });
+      }
+    });
     const seenIds = new Set<string>();
     q.commonMistakes.forEach((m, i) => {
       if (typeof m === "string" || !m.id) return;

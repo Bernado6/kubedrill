@@ -98,6 +98,50 @@
     "response.html starts with <!DOCTYPE html> and contains 'Welcome to nginx!'",
     "tmp-curl: NotFound"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "selector matches the Pod labels and targetPort is 80",
+      "cmd": "kubectl -n mercury get svc web-svc -o jsonpath='{.spec.selector.app} {.spec.selector.tier} {.spec.ports[0].targetPort}'",
+      "expect": { "equals": "web-frontend frontend 80" }
+    },
+    {
+      "req": 1,
+      "label": "three endpoints behind the Service",
+      "cmd": "kubectl -n mercury get endpointslices -l kubernetes.io/service-name=web-svc -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{\"\\n\"}{end}' | grep -c .",
+      "expect": { "equals": "3" }
+    },
+    {
+      "req": 1,
+      "label": "Deployment untouched (generation still 2)",
+      "cmd": "kubectl -n mercury get deploy web-frontend -o jsonpath='{.metadata.generation}'",
+      "expect": { "equals": "2" }
+    },
+    {
+      "req": 2,
+      "label": "name, type and Service port kept",
+      "cmd": "kubectl -n mercury get svc web-svc -o jsonpath='{.metadata.name} {.spec.type} {.spec.ports[0].port}'",
+      "expect": { "equals": "web-svc ClusterIP 80" }
+    },
+    {
+      "req": 3,
+      "label": "endpoints.txt equals the ENDPOINTS column",
+      "cmd": "[ \"$(kubectl -n mercury get ep web-svc --no-headers 2>/dev/null | awk '{print $2}')\" = \"$(cat /opt/course/1/endpoints.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 4,
+      "label": "response.html is the nginx welcome page",
+      "cmd": "head -1 /opt/course/1/response.html; grep -c 'Welcome to nginx!' /opt/course/1/response.html",
+      "expect": { "lines": ["<!DOCTYPE html>", "1"] }
+    },
+    {
+      "req": 4,
+      "label": "tmp-curl is gone",
+      "cmd": "kubectl -n mercury get pod tmp-curl >/dev/null 2>&1 && echo STILL-THERE || echo GONE",
+      "expect": { "equals": "GONE" }
+    }
+  ],
   "method": "A Service finds Pods by labels, then forwards to a port inside them. Check two things: selector vs Pod labels, and targetPort vs containerPort.",
   "solution": [
     {

@@ -3,6 +3,7 @@ import { useTimer } from "../hooks/useTimer";
 import { useStoredAttempts } from "../lib/attempts";
 import { docsFor } from "../lib/docs";
 import { copyText, downloadText, questionToMarkdown } from "../lib/export";
+import type { Verdict } from "../lib/grade";
 import { setLastQuestion, setVerified, useVerified } from "../lib/prefs";
 import { questionById } from "../lib/questions";
 import { hrefFor } from "../lib/router";
@@ -16,6 +17,7 @@ import { CodeBlock } from "./CodeBlock";
 import { Explain } from "./Explain";
 import { Chip, RichText } from "./RichText";
 import { NextTask, SetNav } from "./SetNav";
+import { Timer } from "./Timer";
 import { TimerCard } from "./TimerCard";
 import { TrapGroups } from "./TrapList";
 import { Tutor } from "./Tutor";
@@ -30,9 +32,12 @@ const STEPS: { id: Step; label: string }[] = [
   { id: "log", label: "Log" },
 ];
 
-type Verdict = "pass" | "fail" | undefined;
-
-/** Layout of designs/Question workspace@1x.png: five steps, chips, checklist, timer card, names. */
+/**
+ * Layout of designs/Question workspace@1x.png: five steps, chips, checklist,
+ * timer card, names. With the lab terminal open the pane is narrow, so the
+ * side column folds away: the timer becomes a slim sticky bar and the names
+ * a collapsible row.
+ */
 export function TaskView({ id }: { id: string }) {
   const q = questionById.get(id);
   const stored = useStoredAttempts();
@@ -45,6 +50,7 @@ export function TaskView({ id }: { id: string }) {
   const lab = useLab();
   const bus = useBus();
   const termReady = lab.open && bus.state === "open";
+  const compact = lab.open;
 
   useEffect(() => {
     if (q) setLastQuestion(q.id);
@@ -118,8 +124,26 @@ export function TaskView({ id }: { id: string }) {
         ))}
       </nav>
 
-      <div className="ws-grid">
+      {compact && <Timer timer={timer} capMinutes={q.capMinutes} />}
+
+      <div className={`ws-grid ${compact ? "compact" : ""}`}>
         <div className="ws-main">
+          {compact && (
+            <details className="names-inline">
+              <summary>
+                <span className="eyebrow">Names and paths</span>
+                <span className="muted tiny">{names.length} · tap a chip to copy it exactly</span>
+              </summary>
+              <div className="names-row">
+                {names.map((n) => (
+                  <span key={`${n.label}-${n.value}`} className="names-item">
+                    <span className="muted tiny">{n.label}</span>
+                    <Chip value={n.value} kind={n.kind} />
+                  </span>
+                ))}
+              </div>
+            </details>
+          )}
           {step === "prepare" && (
             <>
               <section className="panel">
@@ -217,7 +241,7 @@ export function TaskView({ id }: { id: string }) {
 
           {step === "check" && (
             <>
-              <CheckOutput questionId={q.id} />
+              <CheckOutput question={q} onVerdicts={(v) => setVerdicts(v)} />
               <section className="panel">
                 <p className="eyebrow">Check block · run on the node, grade on cluster state</p>
                 <CodeBlock title="checks" code={q.checks} />
@@ -382,22 +406,24 @@ export function TaskView({ id }: { id: string }) {
           )}
         </div>
 
-        <aside className="ws-side">
-          <TimerCard timer={timer} capMinutes={q.capMinutes} />
-          <SetNav q={q} />
-          <section className="panel names">
-            <h2 className="h-md">Names and paths</h2>
-            <p className="muted tiny">Tap a row to copy it exactly. No typos on exam day.</p>
-            <ul>
-              {names.map((n) => (
-                <li key={`${n.label}-${n.value}`}>
-                  <span className="muted">{n.label}</span>
-                  <Chip value={n.value} kind={n.kind} />
-                </li>
-              ))}
-            </ul>
-          </section>
-        </aside>
+        {!compact && (
+          <aside className="ws-side">
+            <TimerCard timer={timer} capMinutes={q.capMinutes} />
+            <SetNav q={q} />
+            <section className="panel names">
+              <h2 className="h-md">Names and paths</h2>
+              <p className="muted tiny">Tap a row to copy it exactly. No typos on exam day.</p>
+              <ul>
+                {names.map((n) => (
+                  <li key={`${n.label}-${n.value}`}>
+                    <span className="muted">{n.label}</span>
+                    <Chip value={n.value} kind={n.kind} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </aside>
+        )}
       </div>
     </article>
   );

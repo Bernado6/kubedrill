@@ -41,6 +41,44 @@
     "response.html starts with <!DOCTYPE html> and contains 'Welcome to nginx!'",
     "live curl: 200"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "type, Service port, targetPort, nodePort, selector",
+      "cmd": "kubectl -n venus get svc api-np -o jsonpath='{.spec.type} {.spec.ports[0].port} {.spec.ports[0].targetPort} {.spec.ports[0].nodePort} {.spec.selector.app}'",
+      "expect": { "equals": "NodePort 8080 80 30080 api" }
+    },
+    {
+      "req": 1,
+      "label": "two endpoints behind the Service",
+      "cmd": "kubectl -n venus get endpointslices -l kubernetes.io/service-name=api-np -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{\"\\n\"}{end}' | grep -c .",
+      "expect": { "equals": "2" }
+    },
+    {
+      "req": 2,
+      "label": "nodeport.txt holds the number alone",
+      "cmd": "cat /opt/course/2/nodeport.txt",
+      "expect": { "lines": ["30080"] }
+    },
+    {
+      "req": 3,
+      "label": "node-ip.txt equals the INTERNAL-IP column",
+      "cmd": "[ \"$(kubectl get nodes -o wide --no-headers | awk '{print $6}')\" = \"$(cat /opt/course/2/node-ip.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 4,
+      "label": "response.html is the nginx welcome page",
+      "cmd": "head -1 /opt/course/2/response.html; grep -c 'Welcome to nginx!' /opt/course/2/response.html",
+      "expect": { "lines": ["<!DOCTYPE html>", "1"] }
+    },
+    {
+      "req": 4,
+      "label": "the node port answers 200",
+      "cmd": "curl -s -o /dev/null -m 5 -w '%{http_code}' \"http://$(cat /opt/course/2/node-ip.txt):30080\"",
+      "expect": { "equals": "200" }
+    }
+  ],
   "method": "A NodePort Service is a ClusterIP Service plus a port opened on every node. kubectl expose sets type, port and targetPort but cannot set the node port, so generate YAML, add nodePort, apply. Unlike a ClusterIP name, a node port is reachable from the node's own shell, so curl runs on the node.",
   "solution": [
     {

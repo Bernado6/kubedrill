@@ -286,7 +286,7 @@ export function Runner(p: RunnerProps) {
             </h2>
             <span className="mono muted">{current.topic}</span>
           </div>
-          <CheckOutput questionId={current.id} />
+          <CheckOutput question={current} onVerdicts={(_, o) => setScore(String(o.score))} />
           <CodeBlock title="checks" code={current.checks} />
           <h3>Pass criteria</h3>
           <ul>

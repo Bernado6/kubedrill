@@ -127,6 +127,56 @@
     "labels untouched: worker has app worker, the api Pod app api, the metrics Pod app metrics",
     "result.txt: api: REACHED$ then metrics: BLOCKED$"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "policy selects app=worker and restricts Egress only",
+      "cmd": "kubectl -n mars get netpol worker-egress -o jsonpath='{.spec.podSelector.matchLabels.app} {.spec.policyTypes} ingress={.spec.ingress}'",
+      "expect": { "equals": "worker [\"Egress\"] ingress=" }
+    },
+    {
+      "req": 1,
+      "label": "api rule: one destination (app=api), TCP 8080",
+      "cmd": "kubectl -n mars get netpol worker-egress -o json | yq '.spec.egress[] | select(.to[0].podSelector.matchLabels.app == \"api\") | (.to | length), .ports[0].port, .ports[0].protocol'",
+      "expect": { "lines": ["1", "8080", "TCP"] }
+    },
+    {
+      "req": 1,
+      "label": "worker-egress is the only policy in mars",
+      "cmd": "kubectl -n mars get netpol --no-headers | awk '{print $1}'",
+      "expect": { "lines": ["worker-egress"] }
+    },
+    {
+      "req": 2,
+      "label": "DNS rule: kube-dns Pods in kube-system as one destination, UDP and TCP 53",
+      "cmd": "kubectl -n mars get netpol worker-egress -o json | yq '.spec.egress[] | select(.to[0].podSelector.matchLabels.\"k8s-app\" == \"kube-dns\") | (.to | length), .to[0].namespaceSelector.matchLabels.\"kubernetes.io/metadata.name\", ([.ports[] | .protocol + \"/\" + (.port | tostring)] | sort | join(\",\"))'",
+      "expect": { "lines": ["1", "kube-system", "TCP/53,UDP/53"] }
+    },
+    {
+      "req": 2,
+      "label": "worker still resolves names",
+      "cmd": "kubectl -n mars exec worker -- nslookup api.mars.svc.cluster.local >/dev/null 2>&1 && echo RESOLVED || echo NO-DNS",
+      "expect": { "equals": "RESOLVED" }
+    },
+    {
+      "req": 3,
+      "label": "worker reaches api",
+      "cmd": "kubectl -n mars exec worker -- wget -qO- -T 3 http://api/hostname >/dev/null 2>&1 && echo REACHED || echo BLOCKED",
+      "expect": { "equals": "REACHED" }
+    },
+    {
+      "req": 3,
+      "label": "worker cannot reach metrics",
+      "cmd": "kubectl -n mars exec worker -- wget -qO- -T 3 http://metrics/hostname >/dev/null 2>&1 && echo REACHED || echo BLOCKED",
+      "expect": { "equals": "BLOCKED" }
+    },
+    {
+      "req": 4,
+      "label": "result.txt has exactly the two lines",
+      "cmd": "cat /opt/course/4/result.txt",
+      "expect": { "lines": ["api: REACHED", "metrics: BLOCKED"] }
+    }
+  ],
   "method": "An egress policy isolates the selected Pods for outgoing traffic the moment policyTypes contains Egress; from then on only listed destinations are reachable, and that includes DNS, so every egress policy needs a rule for kube-dns or no name resolves. Each item in a to list is one destination; a namespaceSelector and a podSelector written in the same item are ANDed (those Pods in that namespace), written as two items they are ORed (whole namespace plus those Pods anywhere). Ports are Pod ports, so the api rule uses 8080 even though the Service listens on 80.",
   "solution": [
     {

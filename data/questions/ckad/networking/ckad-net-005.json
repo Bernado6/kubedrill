@@ -138,6 +138,50 @@
     "reporting live: BLOCKED",
     "fix.txt: exactly two lines, deleted: db-allow-all$ then .spec.ingress[0].ports[0].port: postgres -> pg$ (or -> 8080$)"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "db-allow-backend is the only policy left",
+      "cmd": "kubectl -n jupiter get netpol --no-headers | awk '{print $1}'",
+      "expect": { "lines": ["db-allow-backend"] }
+    },
+    {
+      "req": 1,
+      "label": "Deployment, Service and Pod labels untouched",
+      "cmd": "kubectl -n jupiter get deploy db -o jsonpath='{.spec.template.spec.containers[0].ports[0].name}:{.spec.template.spec.containers[0].ports[0].containerPort} gen={.metadata.generation} '; kubectl -n jupiter get svc db -o jsonpath='{.spec.ports[0].port}/{.spec.ports[0].targetPort} '; kubectl -n jupiter get pod backend reporting -o jsonpath='{range .items[*]}{.metadata.labels.tier} {end}'",
+      "expect": { "equals": "pg:8080 gen=1 5432/pg backend reporting" }
+    },
+    {
+      "req": 2,
+      "label": "single rule from tier=backend on port pg or 8080",
+      "cmd": "kubectl -n jupiter get netpol db-allow-backend -o jsonpath='{.spec.podSelector.matchLabels.tier} {.spec.policyTypes} {range .spec.ingress[*]}r{end} {.spec.ingress[0].from[0].podSelector.matchLabels.tier} {.spec.ingress[0].ports[0].port} {.spec.ingress[0].ports[0].protocol}'",
+      "expect": { "matches": "^db \\[\"Ingress\"\\] r backend (pg|8080) TCP$" }
+    },
+    {
+      "req": 2,
+      "label": "edited in place (created within 90 s of the Deployment, not recreated)",
+      "cmd": "d=$(kubectl -n jupiter get deploy db -o jsonpath='{.metadata.creationTimestamp}'); p=$(kubectl -n jupiter get netpol db-allow-backend -o jsonpath='{.metadata.creationTimestamp}'); [ $(( $(date -d \"$p\" +%s) - $(date -d \"$d\" +%s) )) -lt 90 ] && echo IN-PLACE || echo RECREATED",
+      "expect": { "equals": "IN-PLACE" }
+    },
+    {
+      "req": 3,
+      "label": "backend reaches db",
+      "cmd": "kubectl -n jupiter exec backend -- wget -qO- -T 3 http://db:5432/hostname >/dev/null 2>&1 && echo REACHED || echo BLOCKED",
+      "expect": { "equals": "REACHED" }
+    },
+    {
+      "req": 3,
+      "label": "reporting is blocked",
+      "cmd": "kubectl -n jupiter exec reporting -- wget -qO- -T 3 http://db:5432/hostname >/dev/null 2>&1 && echo REACHED || echo BLOCKED",
+      "expect": { "equals": "BLOCKED" }
+    },
+    {
+      "req": 4,
+      "label": "fix.txt: the deleted policy, then the corrected field",
+      "cmd": "cat /opt/course/5/fix.txt",
+      "expect": { "matches": "^deleted: db-allow-all\\n\\.spec\\.ingress\\[0\\]\\.ports\\[0\\]\\.port: postgres -> (pg|8080)$" }
+    }
+  ],
   "method": "NetworkPolicies are additive: a Pod selected by several policies accepts whatever any one of them allows, so a tight policy is useless while a looser one selects the same Pods. Start with k get netpol and describe every policy that selects the target Pods, not just the one named in the task. Then check each rule against the Pod spec: a named port in a policy is resolved against the containerPort names of the selected Pod, never against the Service, so a name that no container declares matches nothing and the rule silently allows nobody. Remove the extra policy, fix the port in place, and prove both directions from inside Pods.",
   "solution": [
     {
