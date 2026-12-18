@@ -73,6 +73,62 @@
     "cname.txt: exactly one line containing 'canonical name = kubernetes.default.svc.cluster.local', lines: 1 (or 0 if written without a trailing newline)",
     "legacy labels: kind=legacy only"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "legacy-svc: ClusterIP, port 9000, no selector",
+      "cmd": "kubectl -n pluto get svc legacy-svc -o jsonpath='{.spec.type} {.spec.ports[0].port} selector={.spec.selector}'",
+      "expect": { "equals": "ClusterIP 9000 selector=" }
+    },
+    {
+      "req": 1,
+      "label": "EndpointSlice legacy-svc-1: service-name label, IPv4, one port 9000/TCP",
+      "cmd": "kubectl -n pluto get endpointslice legacy-svc-1 -o jsonpath='{.metadata.labels.kubernetes\\.io/service-name} {.addressType} {.ports[*].port} {.ports[*].protocol}'",
+      "expect": { "equals": "legacy-svc IPv4 9000 TCP" }
+    },
+    {
+      "req": 1,
+      "label": "the slice's only address is the IP of Pod legacy",
+      "cmd": "[ \"$(kubectl -n pluto get endpointslice legacy-svc-1 -o jsonpath='{.endpoints[*].addresses[*]}')\" = \"$(kubectl -n pluto get pod legacy -o jsonpath='{.status.podIP}')\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 1,
+      "label": "live: wget from client via legacy-svc returns legacy",
+      "cmd": "kubectl -n pluto exec client -- wget -qO- -T 5 http://legacy-svc:9000/hostname 2>/dev/null",
+      "expect": { "equals": "legacy" }
+    },
+    {
+      "req": 1,
+      "label": "Pod legacy labels untouched",
+      "cmd": "kubectl -n pluto get pod legacy -o jsonpath='{.metadata.labels}'",
+      "expect": { "equals": "{\"kind\":\"legacy\"}" }
+    },
+    {
+      "req": 2,
+      "label": "kube-api-alias is ExternalName to kubernetes.default.svc.cluster.local",
+      "cmd": "kubectl -n pluto get svc kube-api-alias -o jsonpath='{.spec.type} {.spec.externalName}'",
+      "expect": { "equals": "ExternalName kubernetes.default.svc.cluster.local" }
+    },
+    {
+      "req": 2,
+      "label": "live: the alias resolves as a CNAME from client",
+      "cmd": "kubectl -n pluto exec client -- nslookup kube-api-alias 2>/dev/null | grep -q 'canonical name = kubernetes.default.svc.cluster.local' && echo CNAME || echo NO-CNAME",
+      "expect": { "equals": "CNAME" }
+    },
+    {
+      "req": 3,
+      "label": "ip.txt equals the live IP of Pod legacy",
+      "cmd": "[ \"$(cat /opt/course/9/ip.txt)\" = \"$(kubectl -n pluto get pod legacy -o jsonpath='{.status.podIP}')\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 4,
+      "label": "cname.txt holds only the canonical name line",
+      "cmd": "sort -u /opt/course/9/cname.txt",
+      "expect": { "matches": "^kube-api-alias(\\.pluto\\.svc\\.cluster\\.local)?\\s+canonical name = kubernetes\\.default\\.svc\\.cluster\\.local\\.?$" }
+    }
+  ],
   "method": "A Service without a selector gets no endpoints from the controller, so you supply them yourself: an EndpointSlice carrying the label kubernetes.io/service-name that names the Service, with the address and port to send traffic to. An ExternalName Service is a DNS CNAME only, so it has no ClusterIP and no endpoints. Everything that touches cluster DNS (wget to a Service name, nslookup) must run inside a Pod with k exec, while the file redirect stays on the node.",
   "solution": [
     {

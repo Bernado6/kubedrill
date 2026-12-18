@@ -70,6 +70,56 @@
     "pvcs in swift: data-ledger-0 Bound local-path 100Mi and data-ledger-1 Bound local-path 100Mi, nothing else",
     "headless endpoints: ledger-0 ledger-1 (each Pod has its own hostname record behind the headless Service)"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "StatefulSet: 2 replicas ready, serviceName, label, image",
+      "cmd": "kubectl -n swift get sts ledger -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.spec.serviceName} {.spec.template.metadata.labels.app} {.spec.template.spec.containers[0].image}'",
+      "expect": { "equals": "2 2 ledger ledger nginx:1.27-alpine" }
+    },
+    {
+      "req": 1,
+      "label": "exactly one claim template: data, RWO, 100Mi, default class",
+      "cmd": "kubectl -n swift get sts ledger -o jsonpath='{range .spec.volumeClaimTemplates[*]}{.metadata.name} {.spec.accessModes} {.spec.resources.requests.storage} sc={.spec.storageClassName}{end}'",
+      "expect": { "equals": "data [\"ReadWriteOnce\"] 100Mi sc=" }
+    },
+    {
+      "req": 1,
+      "label": "data mounted at the nginx html directory",
+      "cmd": "kubectl -n swift get sts ledger -o jsonpath='{.spec.template.spec.containers[0].volumeMounts[?(@.name==\"data\")].mountPath}'",
+      "expect": { "equals": "/usr/share/nginx/html" }
+    },
+    {
+      "req": 1,
+      "label": "both Pods Running, each on its own claim",
+      "cmd": "kubectl -n swift get pods -l app=ledger -o jsonpath='{range .items[*]}{.metadata.name} {.status.phase} {.spec.volumes[*].persistentVolumeClaim.claimName}{\"\\n\"}{end}'",
+      "expect": { "lines": ["ledger-0 Running data-ledger-0", "ledger-1 Running data-ledger-1"] }
+    },
+    {
+      "req": 1,
+      "label": "claims Bound through local-path, nothing else in swift",
+      "cmd": "kubectl -n swift get pvc -o jsonpath='{range .items[*]}{.metadata.name} {.status.phase} {.spec.storageClassName}{\"\\n\"}{end}'",
+      "expect": { "lines": ["data-ledger-0 Bound local-path", "data-ledger-1 Bound local-path"] }
+    },
+    {
+      "req": 1,
+      "label": "no Deployment in swift",
+      "cmd": "kubectl -n swift get deploy --no-headers 2>/dev/null | grep -q . && echo DEPLOY-FOUND || echo NO-DEPLOY",
+      "expect": { "equals": "NO-DEPLOY" }
+    },
+    {
+      "req": 2,
+      "label": "pvcs.txt lists the two claims, sorted",
+      "cmd": "cat /opt/course/7/pvcs.txt",
+      "expect": { "lines": ["data-ledger-0", "data-ledger-1"] }
+    },
+    {
+      "req": 3,
+      "label": "kind.txt names the API kind",
+      "cmd": "cat /opt/course/7/kind.txt",
+      "expect": { "lines": ["StatefulSet"] }
+    }
+  ],
   "method": "Pick the workload kind from the words in the task: 'each replica its own volume' and 'stable per-Pod DNS name' are the two things only a StatefulSet gives you, and they need a headless Service as its serviceName. There is no kubectl create generator for a StatefulSet, so get the YAML either from the kubernetes.io StatefulSet page (search 'statefulset', the nginx example has volumeClaimTemplates) or, faster here, by converting the Deployment file: change kind, add serviceName, add a volumeMount, and append volumeClaimTemplates, which is a list of PVC-like objects, not a volumes entry. Apply, then watch: the controller creates ledger-0 and its claim data-ledger-0 first and only starts ledger-1 once ledger-0 is Ready. The claim names follow <template>-<statefulset>-<ordinal>, so you can predict them before the cluster shows them.",
   "solution": [
     {

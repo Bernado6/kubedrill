@@ -70,6 +70,50 @@
     "dns.txt sorted: SORTED",
     "clusterip.txt: None$"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "kv-hl is headless, port 80 to 80, selects app=kv",
+      "cmd": "kubectl -n saturn get svc kv-hl -o jsonpath='{.spec.clusterIP} {.spec.type} {.spec.ports[0].port} {.spec.ports[0].targetPort} {.spec.selector.app}'",
+      "expect": { "equals": "None ClusterIP 80 80 kv" }
+    },
+    {
+      "req": 1,
+      "label": "selector matches all three StatefulSet Pods",
+      "cmd": "kubectl -n saturn get endpointslices -l kubernetes.io/service-name=kv-hl -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{\"\\n\"}{end}' | grep -c .",
+      "expect": { "matches": "^\\s*3$" }
+    },
+    {
+      "req": 1,
+      "label": "StatefulSet kv untouched",
+      "cmd": "kubectl -n saturn get sts kv -o jsonpath='{.spec.serviceName} {.spec.replicas} gen={.metadata.generation}'",
+      "expect": { "equals": "kv-hl 3 gen=1" }
+    },
+    {
+      "req": 2,
+      "label": "kv-hl resolves to three addresses from probe",
+      "cmd": "kubectl -n saturn exec probe -- nslookup kv-hl 2>/dev/null | grep -c '^Name:.*kv-hl.saturn.svc.cluster.local'",
+      "expect": { "matches": "^\\s*3$" }
+    },
+    {
+      "req": 2,
+      "label": "each Pod has its own stable DNS name",
+      "cmd": "for i in 0 1 2; do kubectl -n saturn exec probe -- nslookup kv-$i.kv-hl.saturn.svc.cluster.local >/dev/null 2>&1 && echo \"kv-$i RESOLVES\" || echo \"kv-$i FAILS\"; done",
+      "expect": { "lines": ["kv-0 RESOLVES", "kv-1 RESOLVES", "kv-2 RESOLVES"] }
+    },
+    {
+      "req": 3,
+      "label": "dns.txt holds the three FQDNs, sorted, nothing else",
+      "cmd": "cat /opt/course/6/dns.txt",
+      "expect": { "lines": ["kv-0.kv-hl.saturn.svc.cluster.local", "kv-1.kv-hl.saturn.svc.cluster.local", "kv-2.kv-hl.saturn.svc.cluster.local"] }
+    },
+    {
+      "req": 4,
+      "label": "clusterip.txt reads None",
+      "cmd": "cat /opt/course/6/clusterip.txt",
+      "expect": { "equals": "None" }
+    }
+  ],
   "method": "A headless Service is a normal Service with clusterIP: None: DNS returns the Pod IPs instead of one virtual IP. A StatefulSet only gets per-Pod names (<pod>.<service>.<ns>.svc.cluster.local) when a Service exists whose name equals its serviceName and whose selector matches its Pods. Read serviceName and the Pod labels from the StatefulSet, create the Service with clusterIP None, then test from a Pod, since names only resolve inside the cluster.",
   "solution": [
     {

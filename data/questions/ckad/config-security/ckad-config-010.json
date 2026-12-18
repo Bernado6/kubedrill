@@ -128,6 +128,68 @@
     "serviceaccount pull secrets: regcred",
     "pullsecret.txt: regcred (with or without a trailing $, jsonpath prints no newline)"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "violations.txt lists the four short names in order",
+      "cmd": "cat /opt/course/10/violations.txt",
+      "expect": { "lines": ["allowPrivilegeEscalation != false", "unrestricted capabilities", "runAsNonRoot != true", "seccompProfile"] }
+    },
+    {
+      "req": 1,
+      "label": "Namespace zinc still enforces restricted:latest",
+      "cmd": "kubectl get ns zinc -o jsonpath='{.metadata.labels.pod-security\\.kubernetes\\.io/enforce} {.metadata.labels.pod-security\\.kubernetes\\.io/enforce-version}'",
+      "expect": { "equals": "restricted latest" }
+    },
+    {
+      "req": 2,
+      "label": "Pod auditor Running with container auditor and the original image",
+      "cmd": "kubectl -n zinc get pod auditor -o jsonpath='{.status.phase} {.spec.containers[0].name} {.spec.containers[0].image}'",
+      "expect": { "equals": "Running auditor nginxinc/nginx-unprivileged:1.27-alpine" }
+    },
+    {
+      "req": 2,
+      "label": "runAsNonRoot true and seccompProfile set at Pod or container level",
+      "cmd": "kubectl -n zinc get pod auditor -o jsonpath='nonroot={.spec.securityContext.runAsNonRoot}{.spec.containers[0].securityContext.runAsNonRoot} seccomp={.spec.securityContext.seccompProfile.type}{.spec.containers[0].securityContext.seccompProfile.type}'",
+      "expect": { "matches": "^nonroot=true(true)? seccomp=(RuntimeDefault|Localhost)+$" }
+    },
+    {
+      "req": 2,
+      "label": "container: allowPrivilegeEscalation false, capabilities drop ALL",
+      "cmd": "kubectl -n zinc get pod auditor -o jsonpath='{.spec.containers[0].securityContext.allowPrivilegeEscalation} {.spec.containers[0].securityContext.capabilities.drop}'",
+      "expect": { "equals": "false [\"ALL\"]" }
+    },
+    {
+      "req": 3,
+      "label": "regcred is a dockerconfigjson Secret",
+      "cmd": "kubectl -n zinc get secret regcred -o jsonpath='{.type}'",
+      "expect": { "equals": "kubernetes.io/dockerconfigjson" }
+    },
+    {
+      "req": 3,
+      "label": "regcred holds server, username, password and email",
+      "cmd": "kubectl -n zinc get secret regcred -o jsonpath='{.data.\\.dockerconfigjson}' | base64 -d | yq '.auths[\"registry.example.com\"] | .username, .password, .email'",
+      "expect": { "lines": ["ci", "ci-P4ss-2026", "ci@example.com"] }
+    },
+    {
+      "req": 3,
+      "label": "ServiceAccount auditor-sa carries regcred as imagePullSecret",
+      "cmd": "kubectl -n zinc get sa auditor-sa -o jsonpath='{.imagePullSecrets[*].name}'",
+      "expect": { "equals": "regcred" }
+    },
+    {
+      "req": 3,
+      "label": "Pod runs as auditor-sa and lists regcred in imagePullSecrets",
+      "cmd": "kubectl -n zinc get pod auditor -o jsonpath='{.spec.serviceAccountName} {.spec.imagePullSecrets[*].name}'",
+      "expect": { "equals": "auditor-sa regcred" }
+    },
+    {
+      "req": 4,
+      "label": "pullsecret.txt is regcred",
+      "cmd": "cat /opt/course/10/pullsecret.txt",
+      "expect": { "equals": "regcred" }
+    }
+  ],
   "method": "Pod Security Admission is a server-side admission check, so a client dry-run says nothing and the real apply is refused with one message that lists every violation at once: treat it as a checklist, not as four separate failures. Record the names first, because once the Pod is admitted the message is gone. The restricted level wants runAsNonRoot and seccompProfile RuntimeDefault (pod or container level) plus allowPrivilegeEscalation false and capabilities drop ALL (container level only); the unprivileged image already runs as UID 101 so runAsNonRoot passes at start time. Because securityContext is immutable on a Pod, fix the file before the Pod exists rather than planning to edit it afterwards. For the registry side, k create secret docker-registry writes the dockerconfigjson shape for you, and attaching it to the ServiceAccount means every Pod created later under that SA inherits it in .spec.imagePullSecrets through the ServiceAccount admission plugin, so set up SA and Secret before the Pod. Note the image still comes from Docker Hub, so the pull secret is never exercised here; the grade is on the wiring, not on a private pull.",
   "solution": [
     {

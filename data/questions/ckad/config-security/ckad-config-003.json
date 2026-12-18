@@ -107,6 +107,56 @@
     "can-i live: yes, no, yes, no",
     "can-i.txt: yes$ no$ yes$ no$ in that order, four lines"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "ServiceAccount inventory-sa exists in krypton",
+      "cmd": "kubectl -n krypton get sa inventory-sa -o jsonpath='{.metadata.name}' 2>/dev/null",
+      "expect": { "equals": "inventory-sa" }
+    },
+    {
+      "req": 1,
+      "label": "Role pod-reader: pods get/list/watch, configmaps get only",
+      "cmd": "kubectl -n krypton get role pod-reader -o json | yq '.rules[] | (.resources | sort | join(\",\")) + \" \" + (.verbs | sort | join(\",\"))' | sort",
+      "expect": { "lines": ["configmaps get", "pods get,list,watch"] }
+    },
+    {
+      "req": 1,
+      "label": "RoleBinding binds Role pod-reader to krypton/inventory-sa",
+      "cmd": "kubectl -n krypton get rolebinding pod-reader-binding -o jsonpath='{.roleRef.kind}/{.roleRef.name} -> {range .subjects[*]}{.kind}/{.namespace}/{.name}{end}'",
+      "expect": { "equals": "Role/pod-reader -> ServiceAccount/krypton/inventory-sa" }
+    },
+    {
+      "req": 1,
+      "label": "no ClusterRoleBinding names inventory-sa",
+      "cmd": "kubectl get clusterrolebinding -o jsonpath='{range .items[*]}{range .subjects[*]}{.namespace}/{.name}{\"\\n\"}{end}{end}' | grep -qx 'krypton/inventory-sa' && echo CLUSTER-BOUND || echo NONE",
+      "expect": { "equals": "NONE" }
+    },
+    {
+      "req": 1,
+      "label": "live can-i: list pods yes, delete pods no, get configmaps yes, list secrets no",
+      "cmd": "for q in 'list pods' 'delete pods' 'get configmaps' 'list secrets'; do kubectl auth can-i $q --as=system:serviceaccount:krypton:inventory-sa -n krypton 2>/dev/null; done",
+      "expect": { "lines": ["yes", "no", "yes", "no"] }
+    },
+    {
+      "req": 2,
+      "label": "template uses inventory-sa with automount false at Pod level",
+      "cmd": "kubectl -n krypton get deploy inventory -o jsonpath='{.spec.template.spec.serviceAccountName} {.spec.template.spec.automountServiceAccountToken} {.status.readyReplicas}'",
+      "expect": { "equals": "inventory-sa false 1" }
+    },
+    {
+      "req": 2,
+      "label": "running Pod: SA, automount false, no token volume mounted",
+      "cmd": "kubectl -n krypton get pods -l app=inventory -o json | yq '.items[] | select(.metadata.deletionTimestamp == null) | .spec.serviceAccountName, .spec.automountServiceAccountToken, (.spec.containers[0].volumeMounts | length)'",
+      "expect": { "lines": ["inventory-sa", "false", "0"] }
+    },
+    {
+      "req": 3,
+      "label": "can-i.txt is yes no yes no, four lines",
+      "cmd": "cat /opt/course/3/can-i.txt",
+      "expect": { "lines": ["yes", "no", "yes", "no"] }
+    }
+  ],
   "method": "RBAC is three objects: who (ServiceAccount), what (Role with rules) and the link (RoleBinding). A rule applies all its verbs to all its resources, so pods with get/list/watch and configmaps with get only must be two rules; k create role produces one rule, so generate it with $do and add the second rule before applying. Then point the Pod template at the ServiceAccount and switch off the token mount at Pod level. Verify as the ServiceAccount itself with k auth can-i --as=system:serviceaccount:<ns>:<name> -n <ns>, and redirect those exact outputs into the answer file.",
   "solution": [
     {

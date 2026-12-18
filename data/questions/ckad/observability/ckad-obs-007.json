@@ -96,6 +96,62 @@
     "drained pod live state: Running ready=False restarts=0",
     "file gone: ls: /tmp/ready: No such file or directory"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "readiness exec cat /tmp/ready, periodSeconds 3, failureThreshold 1",
+      "cmd": "kubectl -n fuji get deploy catalog -o jsonpath='{.spec.template.spec.containers[0].readinessProbe.exec.command} {.spec.template.spec.containers[0].readinessProbe.periodSeconds} {.spec.template.spec.containers[0].readinessProbe.failureThreshold}'",
+      "expect": { "matches": "^\\[\"cat\",\"/tmp/ready\"\\] 3 1$|^\\[\"sh\",\"-c\",\"cat /tmp/ready\"\\] 3 1$" }
+    },
+    {
+      "req": 1,
+      "label": "the file check is not a liveness or startup probe",
+      "cmd": "kubectl -n fuji get deploy catalog -o jsonpath='{.spec.template.spec.containers[0].livenessProbe.exec}{.spec.template.spec.containers[0].startupProbe.exec}' | grep -q . && echo EXEC-ELSEWHERE || echo OK",
+      "expect": { "equals": "OK" }
+    },
+    {
+      "req": 2,
+      "label": "startup httpGet / on 80, periodSeconds 5, failureThreshold 12",
+      "cmd": "kubectl -n fuji get deploy catalog -o jsonpath='{.spec.template.spec.containers[0].startupProbe.httpGet.path} {.spec.template.spec.containers[0].startupProbe.httpGet.port} {.spec.template.spec.containers[0].startupProbe.periodSeconds} {.spec.template.spec.containers[0].startupProbe.failureThreshold}'",
+      "expect": { "equals": "/ 80 5 12" }
+    },
+    {
+      "req": 3,
+      "label": "liveness tcpSocket 80, initialDelaySeconds 10, periodSeconds 20",
+      "cmd": "kubectl -n fuji get deploy catalog -o jsonpath='{.spec.template.spec.containers[0].livenessProbe.tcpSocket.port} {.spec.template.spec.containers[0].livenessProbe.initialDelaySeconds} {.spec.template.spec.containers[0].livenessProbe.periodSeconds}'",
+      "expect": { "equals": "80 10 20" }
+    },
+    {
+      "req": 4,
+      "label": "drained Pod (from drained.txt) is a catalog Pod, Running, not Ready, 0 restarts",
+      "cmd": "kubectl -n fuji get pod \"$(cat /opt/course/7/drained.txt)\" -o jsonpath='{.metadata.labels.app} {.status.phase} {.status.conditions[?(@.type==\"Ready\")].status} {.status.containerStatuses[0].restartCount}' 2>/dev/null",
+      "expect": { "equals": "catalog Running False 0" }
+    },
+    {
+      "req": 4,
+      "label": "/tmp/ready is gone inside the drained Pod",
+      "cmd": "kubectl -n fuji exec \"$(cat /opt/course/7/drained.txt)\" -- ls /tmp/ready >/dev/null 2>&1 && echo STILL-THERE || echo GONE",
+      "expect": { "equals": "GONE" }
+    },
+    {
+      "req": 4,
+      "label": "Service lists exactly one ready address",
+      "cmd": "kubectl -n fuji get ep catalog-svc -o jsonpath='{.subsets[*].addresses[*].ip}' | wc -w | tr -d ' '",
+      "expect": { "equals": "1" }
+    },
+    {
+      "req": 4,
+      "label": "the not-ready endpoint is the drained Pod",
+      "cmd": "[ \"$(kubectl -n fuji get ep catalog-svc -o jsonpath='{.subsets[*].notReadyAddresses[*].targetRef.name}')\" = \"$(cat /opt/course/7/drained.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 4,
+      "label": "Deployment still has 2 Pods, 1 of them ready",
+      "cmd": "kubectl -n fuji get deploy catalog -o jsonpath='{.spec.replicas} {.status.replicas} {.status.readyReplicas}'",
+      "expect": { "equals": "2 2 1" }
+    }
+  ],
   "method": "Three probes, three jobs: startup waits for a slow process before anything else is judged, readiness decides whether the Pod receives Service traffic, liveness decides whether the container is killed. A file check that should only pull a Pod out of rotation is therefore a readiness probe. Add all three in one edit of the Deployment template, let the rollout finish, then act on one Pod with k exec and verify Ready plus endpoints.",
   "solution": [
     {

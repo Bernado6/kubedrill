@@ -71,6 +71,50 @@
     "status.txt: before: 403$ then after: 200$, nothing else",
     "can-i.txt: yes$"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "status.txt starts with before: 403",
+      "cmd": "head -1 /opt/course/4/status.txt",
+      "expect": { "equals": "before: 403" }
+    },
+    {
+      "req": 2,
+      "label": "reporter-binding points at pod-lister with subject xenon/reporter",
+      "cmd": "kubectl -n xenon get rolebinding reporter-binding -o jsonpath='{.roleRef.kind}/{.roleRef.name} {range .subjects[*]}{.kind}/{.namespace}/{.name}{end}'",
+      "expect": { "matches": "^(Role|ClusterRole)/pod-lister ServiceAccount/xenon/reporter$" }
+    },
+    {
+      "req": 2,
+      "label": "Role pod-lister untouched",
+      "cmd": "kubectl -n xenon get role pod-lister -o jsonpath='{.rules}'",
+      "expect": { "equals": "[{\"apiGroups\":[\"\"],\"resources\":[\"pods\"],\"verbs\":[\"get\",\"list\"]}]" }
+    },
+    {
+      "req": 2,
+      "label": "live can-i list pods as the ServiceAccount",
+      "cmd": "kubectl auth can-i list pods --as=system:serviceaccount:xenon:reporter -n xenon 2>/dev/null",
+      "expect": { "equals": "yes" }
+    },
+    {
+      "req": 2,
+      "label": "the Pod's own token lists Pods with HTTP 200",
+      "cmd": "kubectl -n xenon exec reporter -- sh -c 'curl -s -o /dev/null -m 5 -w \"%{http_code}\" --cacert /var/run/secrets/kubernetes.io/serviceaccount/ca.crt -H \"Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)\" https://kubernetes.default.svc/api/v1/namespaces/xenon/pods' 2>/dev/null",
+      "expect": { "equals": "200" }
+    },
+    {
+      "req": 3,
+      "label": "status.txt is exactly before: 403 then after: 200",
+      "cmd": "cat /opt/course/4/status.txt",
+      "expect": { "lines": ["before: 403", "after: 200"] }
+    },
+    {
+      "req": 4,
+      "label": "can-i.txt says yes",
+      "cmd": "cat /opt/course/4/can-i.txt",
+      "expect": { "equals": "yes" }
+    }
+  ],
   "method": "RBAC has three parts: who (subjects, each with kind, name and namespace), what (the Role rules) and the link (roleRef). When a binding exists but grants nothing, read it with -o yaml and compare each part with reality: the subject namespace must be the ServiceAccount's own Namespace, and roleRef.kind must name a kind that actually exists. roleRef is immutable, so a wrong roleRef means the binding is deleted and recreated, which k create rolebinding does in one line. Verify first with k auth can-i --as=system:serviceaccount:<ns>:<sa>, then with the real token from inside the Pod.",
   "solution": [
     {

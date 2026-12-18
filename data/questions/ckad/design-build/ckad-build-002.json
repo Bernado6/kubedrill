@@ -68,6 +68,56 @@
     "pod.txt: that same Pod name followed by $ and nothing else",
     "pod log: a date line then 'report generated'"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "CronJob schedule 03:15 daily, image, not suspended",
+      "cmd": "kubectl -n falcon get cj nightly-report -o jsonpath='{.spec.schedule}|{.spec.jobTemplate.spec.template.spec.containers[0].image}|suspend={.spec.suspend}'",
+      "expect": { "matches": "^15 0?3 \\* \\* \\*\\|busybox:1\\.36\\|suspend=(false)?$" }
+    },
+    {
+      "req": 1,
+      "label": "container runs sh -c 'date; echo report generated'",
+      "cmd": "c=$(kubectl -n falcon get cj nightly-report -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].command[*]} {.spec.jobTemplate.spec.template.spec.containers[0].args[*]}'); c=${c# }; c=${c% }; [ \"$c\" = 'sh -c date; echo report generated' ] && echo CMD-OK || echo CMD-DIFF",
+      "expect": { "equals": "CMD-OK" }
+    },
+    {
+      "req": 2,
+      "label": "concurrencyPolicy and history limits",
+      "cmd": "kubectl -n falcon get cj nightly-report -o jsonpath='{.spec.concurrencyPolicy} {.spec.successfulJobsHistoryLimit} {.spec.failedJobsHistoryLimit}'",
+      "expect": { "equals": "Forbid 3 1" }
+    },
+    {
+      "req": 3,
+      "label": "Job template deadline 60 and restartPolicy Never",
+      "cmd": "kubectl -n falcon get cj nightly-report -o jsonpath='{.spec.jobTemplate.spec.activeDeadlineSeconds} {.spec.jobTemplate.spec.template.spec.restartPolicy}'",
+      "expect": { "equals": "60 Never" }
+    },
+    {
+      "req": 4,
+      "label": "report-manual created from the CronJob, Complete, inherited deadline and Never",
+      "cmd": "kubectl -n falcon get job report-manual -o jsonpath='{.metadata.annotations.cronjob\\.kubernetes\\.io/instantiate} {.status.succeeded} {.status.conditions[?(@.type==\"Complete\")].status} {.spec.activeDeadlineSeconds} {.spec.template.spec.restartPolicy}'",
+      "expect": { "equals": "manual 1 True 60 Never" }
+    },
+    {
+      "req": 4,
+      "label": "exactly one Pod of report-manual, Succeeded",
+      "cmd": "kubectl -n falcon get pods -l batch.kubernetes.io/job-name=report-manual -o jsonpath='{.items[*].status.phase}' 2>/dev/null",
+      "expect": { "equals": "Succeeded" }
+    },
+    {
+      "req": 4,
+      "label": "report-manual log shows the report line",
+      "cmd": "kubectl -n falcon logs job/report-manual 2>/dev/null | grep -q 'report generated' && echo LOG-OK || echo NO-LOG",
+      "expect": { "equals": "LOG-OK" }
+    },
+    {
+      "req": 5,
+      "label": "pod.txt equals the report-manual Pod name",
+      "cmd": "n=$(kubectl -n falcon get pods -l batch.kubernetes.io/job-name=report-manual -o jsonpath='{.items[0].metadata.name}' 2>/dev/null); [ -n \"$n\" ] && [ \"$n\" = \"$(cat /opt/course/2/pod.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    }
+  ],
   "method": "A CronJob is three layers deep: CronJob spec (schedule, concurrencyPolicy, history limits) wraps a jobTemplate.spec (Job fields like activeDeadlineSeconds) which wraps a Pod template.spec (restartPolicy, containers). Decide which layer each requirement belongs to before typing. Translate the English schedule into the five cron fields minute hour day-of-month month day-of-week. Finish the CronJob first, then k create job --from=cronjob copies its template, so a Job created too early would miss the later fixes.",
   "solution": [
     {

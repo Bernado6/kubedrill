@@ -73,6 +73,56 @@
     "wget short name from shopper: starts with <!DOCTYPE html> and the nginx title, no 'bad address'",
     "nslookup fqdn from shopper: Name: orders.triton-svc.svc.cluster.local followed by Address: <the old Service's ClusterIP>"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "cause.txt names both namespaces in the given form",
+      "cmd": "cat /opt/course/13/cause.txt",
+      "expect": { "equals": "service-namespace=triton-svc pods-namespace=triton" }
+    },
+    {
+      "req": 2,
+      "label": "new Service orders in triton: ClusterIP, port 80, selects app=orders",
+      "cmd": "kubectl -n triton get svc orders -o jsonpath='{.spec.type} {.spec.ports[0].port} {.spec.ports[0].targetPort} {.spec.selector.app}'",
+      "expect": { "equals": "ClusterIP 80 80 orders" }
+    },
+    {
+      "req": 2,
+      "label": "both orders Pods are behind the new Service",
+      "cmd": "kubectl -n triton get endpointslices -l kubernetes.io/service-name=orders -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{\"\\n\"}{end}' | grep -c .",
+      "expect": { "matches": "^\\s*2$" }
+    },
+    {
+      "req": 2,
+      "label": "live: wget http://orders from shopper returns the nginx page",
+      "cmd": "kubectl -n triton exec shopper -- wget -qO- -T 3 http://orders 2>/dev/null | grep -q 'Welcome to nginx' && echo NGINX || echo FAIL",
+      "expect": { "equals": "NGINX" }
+    },
+    {
+      "req": 2,
+      "label": "old Service orders in triton-svc still there and unchanged",
+      "cmd": "kubectl -n triton-svc get svc orders -o jsonpath='{.spec.type} {.spec.ports[0].port}/{.spec.ports[0].targetPort} {.spec.selector.app}'",
+      "expect": { "equals": "ClusterIP 80/80 orders" }
+    },
+    {
+      "req": 2,
+      "label": "Deployment orders untouched",
+      "cmd": "kubectl -n triton get deploy orders -o jsonpath='gen={.metadata.generation}'",
+      "expect": { "equals": "gen=1" }
+    },
+    {
+      "req": 3,
+      "label": "fqdn.txt is the full name of the old Service",
+      "cmd": "cat /opt/course/13/fqdn.txt",
+      "expect": { "equals": "orders.triton-svc.svc.cluster.local" }
+    },
+    {
+      "req": 3,
+      "label": "live: the FQDN resolves from shopper",
+      "cmd": "kubectl -n triton exec shopper -- nslookup orders.triton-svc.svc.cluster.local 2>/dev/null | grep -q '^Name:.*orders.triton-svc.svc.cluster.local' && echo RESOLVED || echo NO",
+      "expect": { "equals": "RESOLVED" }
+    }
+  ],
   "method": "wget 'bad address' from a Pod means DNS found no Service of that name in the Pod's own namespace, because a short name is completed with the caller's namespace. Look at both sides of the mismatch: k get svc -A to find where the Service really is, k get pods --show-labels to see where the Pods are, and k get ep on the Service to confirm it selects nothing, since a selector only matches Pods in the Service's namespace. The fix is a Service next to the Pods; the old one stays reachable by its full name <svc>.<ns>.svc.cluster.local.",
   "solution": [
     {

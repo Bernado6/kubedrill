@@ -113,6 +113,68 @@
     "page: condor notes",
     "volume root on node: site (only the subdirectory, proving subPath; use sudo ls if permission is denied)"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "PVC Bound via local-path, 1Gi, ReadWriteOnce",
+      "cmd": "kubectl -n condor get pvc notes-data -o jsonpath='{.status.phase} {.spec.storageClassName} {.spec.resources.requests.storage} {.spec.accessModes}'",
+      "expect": { "equals": "Bound local-path 1Gi [\"ReadWriteOnce\"]" }
+    },
+    {
+      "req": 1,
+      "label": "a dynamically provisioned PV is bound to the claim",
+      "cmd": "kubectl get pv -o jsonpath='{range .items[?(@.spec.claimRef.name==\"notes-data\")]}{.metadata.name} {.spec.storageClassName}{\"\\n\"}{end}'",
+      "expect": { "matches": "^pvc-[0-9a-f-]+ local-path$" }
+    },
+    {
+      "req": 2,
+      "label": "pvc-status.txt records Pending",
+      "cmd": "cat /opt/course/10/pvc-status.txt",
+      "expect": { "lines": ["Pending"] }
+    },
+    {
+      "req": 2,
+      "label": "default StorageClass untouched (local-path, WaitForFirstConsumer)",
+      "cmd": "kubectl get sc local-path -o jsonpath='{.volumeBindingMode} default={.metadata.annotations.storageclass\\.kubernetes\\.io/is-default-class}'",
+      "expect": { "equals": "WaitForFirstConsumer default=true" }
+    },
+    {
+      "req": 3,
+      "label": "Deployment 1/1 with the nginx image",
+      "cmd": "kubectl -n condor get deploy notes-web -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.spec.template.spec.containers[0].image}'",
+      "expect": { "equals": "1 1 nginx:1.27-alpine" }
+    },
+    {
+      "req": 3,
+      "label": "html mount uses subPath site",
+      "cmd": "kubectl -n condor get deploy notes-web -o json | yq '.spec.template.spec.containers[0].volumeMounts[] | select(.mountPath==\"/usr/share/nginx/html\") | .subPath'",
+      "expect": { "equals": "site" }
+    },
+    {
+      "req": 3,
+      "label": "html mount is backed by PVC notes-data",
+      "cmd": "kubectl -n condor get deploy notes-web -o json | yq '(.spec.template.spec.containers[0].volumeMounts[] | select(.mountPath==\"/usr/share/nginx/html\") | .name) as $n | .spec.template.spec.volumes[] | select(.name==$n) | .persistentVolumeClaim.claimName'",
+      "expect": { "equals": "notes-data" }
+    },
+    {
+      "req": 4,
+      "label": "nginx serves condor notes",
+      "cmd": "kubectl -n condor exec deploy/notes-web -- curl -s localhost 2>/dev/null",
+      "expect": { "equals": "condor notes" }
+    },
+    {
+      "req": 4,
+      "label": "index.html sits in the site subdirectory of the volume on the node",
+      "cmd": "ls /var/lib/rancher/k3s/storage/*_condor_notes-data/site/ 2>/dev/null || sudo -n ls /var/lib/rancher/k3s/storage/*_condor_notes-data/site/ 2>/dev/null",
+      "expect": { "equals": "index.html" }
+    },
+    {
+      "req": 5,
+      "label": "sc.txt holds the StorageClass the claim ended up with",
+      "cmd": "cat /opt/course/10/sc.txt",
+      "expect": { "lines": ["local-path"] }
+    }
+  ],
   "method": "With a default StorageClass you only write the claim; a provisioner creates the PV and binds it. local-path uses volumeBindingMode WaitForFirstConsumer, so a fresh claim sits in Pending on purpose until a Pod that mounts it is scheduled; that Pending is expected, not a fault. Generate the Deployment with --dry-run and add the persistentVolumeClaim volume plus a volumeMount with subPath, which exposes one subdirectory of the volume at the mountPath and creates it on first use. Read the final StorageClass from the claim, because admission fills it in even when you left it out.",
   "solution": [
     {

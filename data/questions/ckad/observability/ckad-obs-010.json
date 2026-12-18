@@ -63,6 +63,44 @@
     "targets.txt: cpu: N%/60%$ with the same N as the hpa table row at check time; never <unknown>/60%",
     "apiversion.txt: autoscaling/v2$"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "HPA shop: target Deployment/shop, min 2, max 6, cpu Utilization 60",
+      "cmd": "kubectl -n vinson get hpa shop -o jsonpath='{.spec.scaleTargetRef.kind}/{.spec.scaleTargetRef.name} {.spec.minReplicas} {.spec.maxReplicas} {.spec.metrics[0].resource.name} {.spec.metrics[0].resource.target.type} {.spec.metrics[0].resource.target.averageUtilization}'",
+      "expect": { "equals": "Deployment/shop 2 6 cpu Utilization 60" }
+    },
+    {
+      "req": 1,
+      "label": "Deployment image, CPU request and replicas untouched",
+      "cmd": "kubectl -n vinson get deploy shop -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].resources.requests.cpu} {.spec.replicas}'",
+      "expect": { "equals": "nginx:1.27-alpine 100m 2" }
+    },
+    {
+      "req": 2,
+      "label": "targets.txt reads cpu: N%/60% (not <unknown>)",
+      "cmd": "cat /opt/course/10/targets.txt",
+      "expect": { "matches": "^cpu: \\d+%/60%$" }
+    },
+    {
+      "req": 2,
+      "label": "HPA has live metrics (ScalingActive True)",
+      "cmd": "kubectl -n vinson get hpa shop -o jsonpath='{.status.conditions[?(@.type==\"ScalingActive\")].status}'",
+      "expect": { "equals": "True" }
+    },
+    {
+      "req": 3,
+      "label": "apiversion.txt equals the served apiVersion of the HPA",
+      "cmd": "[ \"$(kubectl -n vinson get hpa shop -o jsonpath='{.apiVersion}' 2>/dev/null)\" = \"$(cat /opt/course/10/apiversion.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 3,
+      "label": "apiversion.txt is autoscaling/v2",
+      "cmd": "cat /opt/course/10/apiversion.txt",
+      "expect": { "equals": "autoscaling/v2" }
+    }
+  ],
   "method": "An HPA on CPU utilization compares live usage from metrics-server with the containers' CPU requests, so two things must be true before TARGETS shows a number: every container has resources.requests.cpu, and metrics-server has scraped the Pods at least once (15 to 60 seconds). k autoscale builds the whole object in one line and names it after the target. Watch k get hpa until <unknown> turns into cpu: N%/60%, copy that cell exactly, then ask the API server which version it serves instead of guessing: kubectl requests the cluster's preferred version, autoscaling/v2, no matter how the object was created.",
   "solution": [
     {

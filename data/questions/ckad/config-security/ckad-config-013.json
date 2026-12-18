@@ -67,6 +67,62 @@
     "qos.txt: Burstable$",
     "light untouched: 1 1"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "why.txt line 1 is reason=FailedScheduling",
+      "cmd": "head -1 /opt/course/13/why.txt",
+      "expect": { "equals": "reason=FailedScheduling" }
+    },
+    {
+      "req": 1,
+      "label": "why.txt line 2 equals allocatable-cpu= plus the node's live value",
+      "cmd": "[ \"allocatable-cpu=$(kubectl get node quantum -o jsonpath='{.status.allocatable.cpu}')\" = \"$(sed -n 2p /opt/course/13/why.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 1,
+      "label": "why.txt has exactly two lines",
+      "cmd": "grep -c . /opt/course/13/why.txt",
+      "expect": { "equals": "2" }
+    },
+    {
+      "req": 2,
+      "label": "crunch requests cpu 250m and memory 2Gi, no limits",
+      "cmd": "kubectl -n iron get deploy crunch -o jsonpath='{.spec.template.spec.containers[0].resources}'",
+      "expect": { "equals": "{\"requests\":{\"cpu\":\"250m\",\"memory\":\"2Gi\"}}" }
+    },
+    {
+      "req": 2,
+      "label": "crunch keeps 1 replica and busybox:1.36, Pod available",
+      "cmd": "kubectl -n iron get deploy crunch -o jsonpath='{.spec.replicas} {.status.availableReplicas} {.spec.template.spec.containers[0].image}'",
+      "expect": { "equals": "1 1 busybox:1.36" }
+    },
+    {
+      "req": 2,
+      "label": "every Pod in iron is Running, nothing Pending",
+      "cmd": "kubectl -n iron get pods --no-headers 2>/dev/null | awk '{print $3}' | sort -u",
+      "expect": { "lines": ["Running"] }
+    },
+    {
+      "req": 2,
+      "label": "Deployment light untouched (generation 1, available)",
+      "cmd": "kubectl -n iron get deploy light -o jsonpath='{.metadata.generation} {.status.availableReplicas}'",
+      "expect": { "equals": "1 1" }
+    },
+    {
+      "req": 3,
+      "label": "qos.txt is Burstable",
+      "cmd": "cat /opt/course/13/qos.txt",
+      "expect": { "lines": ["Burstable"] }
+    },
+    {
+      "req": 3,
+      "label": "qos.txt equals the running crunch Pod's qosClass",
+      "cmd": "[ \"$(kubectl -n iron get pods -l app=crunch --field-selector=status.phase=Running -o jsonpath='{.items[0].status.qosClass}')\" = \"$(cat /opt/course/13/qos.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    }
+  ],
   "method": "A Pending Pod with no node assigned is a scheduling problem, and the scheduler always explains itself in an Event on the Pod: the REASON column gives the word, the message names the resource it could not fit. That is one side; the other side is the node, whose status.allocatable says what is actually available. Compare the two, lower the request below allocatable minus what is already used, and let the Deployment roll out a schedulable Pod. QoS follows from the shape of requests and limits, so read it back from the Pod rather than reasoning it out.",
   "solution": [
     {

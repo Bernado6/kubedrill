@@ -66,6 +66,56 @@
     "service untouched: 80 80",
     "findings.txt: liveness=HTTPS readiness=exec$"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "liveness: httpGet / on 80 over HTTP, timings kept (5, 5, 2)",
+      "cmd": "kubectl -n denali get deploy ledger -o jsonpath='{.spec.template.spec.containers[0].livenessProbe.httpGet.path} {.spec.template.spec.containers[0].livenessProbe.httpGet.port} {.spec.template.spec.containers[0].livenessProbe.httpGet.scheme} {.spec.template.spec.containers[0].livenessProbe.initialDelaySeconds} {.spec.template.spec.containers[0].livenessProbe.periodSeconds} {.spec.template.spec.containers[0].livenessProbe.failureThreshold}'",
+      "expect": { "equals": "/ 80 HTTP 5 5 2" }
+    },
+    {
+      "req": 1,
+      "label": "readiness: httpGet / on 80 over HTTP, timings kept (2, 5, 3), no exec left",
+      "cmd": "kubectl -n denali get deploy ledger -o jsonpath='{.spec.template.spec.containers[0].readinessProbe.httpGet.path} {.spec.template.spec.containers[0].readinessProbe.httpGet.port} {.spec.template.spec.containers[0].readinessProbe.httpGet.scheme} {.spec.template.spec.containers[0].readinessProbe.initialDelaySeconds} {.spec.template.spec.containers[0].readinessProbe.periodSeconds} {.spec.template.spec.containers[0].readinessProbe.failureThreshold} exec={.spec.template.spec.containers[0].readinessProbe.exec}'",
+      "expect": { "equals": "/ 80 HTTP 2 5 3 exec=" }
+    },
+    {
+      "req": 1,
+      "label": "image and replicas kept; no command, args or lifecycle added",
+      "cmd": "kubectl -n denali get deploy ledger -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.replicas} cmd={.spec.template.spec.containers[0].command} args={.spec.template.spec.containers[0].args} lifecycle={.spec.template.spec.containers[0].lifecycle}'",
+      "expect": { "equals": "nginx:1.27-alpine 2 cmd= args= lifecycle=" }
+    },
+    {
+      "req": 1,
+      "label": "Service ledger-svc untouched",
+      "cmd": "kubectl -n denali get svc ledger-svc -o jsonpath='{.spec.ports[0].port} {.spec.ports[0].targetPort} {.spec.selector.app}'",
+      "expect": { "equals": "80 80 ledger" }
+    },
+    {
+      "req": 2,
+      "label": "Deployment reports 2/2 ready",
+      "cmd": "kubectl -n denali get deploy ledger -o jsonpath='{.spec.replicas} {.status.readyReplicas}'",
+      "expect": { "equals": "2 2" }
+    },
+    {
+      "req": 2,
+      "label": "every ledger Pod is 1/1 Running with 0 restarts",
+      "cmd": "kubectl -n denali get pods -l app=ledger --no-headers 2>/dev/null | awk '{print $2, $3, $4}' | sort -u",
+      "expect": { "lines": ["1/1 Running 0"] }
+    },
+    {
+      "req": 2,
+      "label": "Service endpoints: port 80 and two addresses",
+      "cmd": "kubectl -n denali get ep ledger-svc -o jsonpath='{.subsets[0].ports[0].port} {.subsets[*].addresses[*].ip}' | awk '{print $1, NF-1}'",
+      "expect": { "equals": "80 2" }
+    },
+    {
+      "req": 3,
+      "label": "findings.txt names the wrong scheme and the wrong handler",
+      "cmd": "cat /opt/course/2/findings.txt",
+      "expect": { "equals": "liveness=HTTPS readiness=exec" }
+    }
+  ],
   "method": "Restarts point at the liveness probe, Not Ready points at the readiness probe: describe a Pod and read the two Warning events. Each probe has one handler (httpGet, exec, tcpSocket or grpc) and httpGet has a scheme; a probe only passes when that handler succeeds against what the container really does. Check the handler and its details against reality: HTTPS to a plain HTTP port can never complete a TLS handshake, and an exec probe waiting for a file nobody writes can never exit 0. Fix all faults in one edit of the Deployment template, then confirm from both sides: Pods Ready with 0 restarts and Service endpoints populated.",
   "solution": [
     {

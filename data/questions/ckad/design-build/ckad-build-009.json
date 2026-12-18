@@ -72,6 +72,62 @@
     "live call: the pricing Pod name again (localhost:9000 inside app reaches the Service through the ambassador)",
     "out.log from ambassador: ls: /tmp/out.log: No such file or directory (the containers share a network namespace but not a filesystem)"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "Pod Running with app and ambassador both Ready",
+      "cmd": "kubectl -n egret get pod checkout -o jsonpath='{.status.phase} app={.status.containerStatuses[?(@.name==\"app\")].ready} ambassador={.status.containerStatuses[?(@.name==\"ambassador\")].ready}'",
+      "expect": { "equals": "Running app=true ambassador=true" }
+    },
+    {
+      "req": 1,
+      "label": "exactly two containers with the right images",
+      "cmd": "kubectl -n egret get pod checkout -o jsonpath='{.spec.containers[*].name} / {.spec.containers[?(@.name==\"app\")].image} {.spec.containers[?(@.name==\"ambassador\")].image}'",
+      "expect": { "matches": "^(app ambassador|ambassador app) / busybox:1\\.36 alpine/socat:1\\.8\\.0\\.0$" }
+    },
+    {
+      "req": 1,
+      "label": "app loops on localhost:9000 into /tmp/out.log",
+      "cmd": "c=$(kubectl -n egret get pod checkout -o jsonpath='{.spec.containers[?(@.name==\"app\")].command[*]} {.spec.containers[?(@.name==\"app\")].args[*]}'); c=${c# }; c=${c% }; [ \"$c\" = 'sh -c while true; do echo \"$(wget -qO- http://localhost:9000/hostname)\" >> /tmp/out.log; sleep 5; done' ] && echo CMD-OK || echo CMD-DIFF",
+      "expect": { "equals": "CMD-OK" }
+    },
+    {
+      "req": 1,
+      "label": "ambassador listens on 9000 and forwards to pricing:80",
+      "cmd": "kubectl -n egret get pod checkout -o jsonpath='{.spec.containers[?(@.name==\"ambassador\")].command[*]} {.spec.containers[?(@.name==\"ambassador\")].args[*]}' | grep -q 'TCP-LISTEN:9000,fork,reuseaddr TCP:pricing:80' && echo PROXY-OK || echo PROXY-DIFF",
+      "expect": { "equals": "PROXY-OK" }
+    },
+    {
+      "req": 1,
+      "label": "no volumes besides the cluster-added token",
+      "cmd": "kubectl -n egret get pod checkout -o jsonpath='{.spec.volumes[*].name}' | tr ' ' '\\n' | grep -v '^kube-api-access-' | grep -q . && echo EXTRA-VOLUMES || echo NO-VOLUMES",
+      "expect": { "equals": "NO-VOLUMES" }
+    },
+    {
+      "req": 1,
+      "label": "live call from app to localhost:9000 reaches a pricing Pod",
+      "cmd": "kubectl -n egret exec checkout -c app -- wget -qO- http://localhost:9000/hostname 2>/dev/null",
+      "expect": { "matches": "^pricing-[a-z0-9]+-[a-z0-9]+$" }
+    },
+    {
+      "req": 2,
+      "label": "pattern.txt in the exact shape",
+      "cmd": "cat /opt/course/9/pattern.txt",
+      "expect": { "lines": ["ambassador: ambassador"] }
+    },
+    {
+      "req": 3,
+      "label": "response.txt is one line naming a pricing Pod",
+      "cmd": "[ \"$(grep -c . /opt/course/9/response.txt 2>/dev/null)\" = 1 ] && kubectl -n egret get pods -l app=pricing -o jsonpath='{range .items[*]}{.metadata.name}{\"\\n\"}{end}' | grep -qxF \"$(cat /opt/course/9/response.txt)\" && echo MATCH || echo NO-MATCH",
+      "expect": { "equals": "MATCH" }
+    },
+    {
+      "req": 3,
+      "label": "response.txt equals the first non-empty line of out.log in app",
+      "cmd": "[ \"$(kubectl -n egret exec checkout -c app -- grep -m1 . /tmp/out.log 2>/dev/null)\" = \"$(cat /opt/course/9/response.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    }
+  ],
   "method": "Classify the helper by what it does: an ambassador sits between the app and the network and proxies the app's outbound connections, so the app can use a fixed localhost address. It works because all containers in a Pod share one network namespace: a port the ambassador listens on is reachable by the app at localhost. The ambassador's listen port must therefore equal the port the app calls (9000) and its target is the Service DNS name and port (pricing:80). Nothing is shared on disk, so no volume is needed, and reading the app's log file means exec-ing into the app container with -c. Build the Pod with k run --dry-run for the app, add the ambassador container in vim, apply, wait for 2/2, then read the log.",
   "solution": [
     {

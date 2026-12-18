@@ -65,6 +65,38 @@
     "service untouched: ClusterIP 8080 8080",
     "real port answers: ok (the Pod IP answers on the port written in port.txt)"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "ephemeral container debugger: busybox:1.36 targeting app",
+      "cmd": "kubectl -n rainier get pod vault-agent -o jsonpath='{range .spec.ephemeralContainers[?(@.name==\"debugger\")]}{.name} {.image} {.targetContainerName}{end}'",
+      "expect": { "equals": "debugger busybox:1.36 app" }
+    },
+    {
+      "req": 1,
+      "label": "Pod vault-agent still Running with 0 restarts",
+      "cmd": "kubectl -n rainier get pod vault-agent -o jsonpath='{.status.phase} {.status.containerStatuses[0].restartCount}'",
+      "expect": { "equals": "Running 0" }
+    },
+    {
+      "req": 2,
+      "label": "port.txt is the real listening port, number only",
+      "cmd": "cat /opt/course/9/port.txt",
+      "expect": { "equals": "9090" }
+    },
+    {
+      "req": 3,
+      "label": "cause.txt in the prescribed shape with both ports",
+      "cmd": "cat /opt/course/9/cause.txt",
+      "expect": { "equals": "targetPort=8080 listening=9090" }
+    },
+    {
+      "req": 3,
+      "label": "Service vault-svc untouched (8080 → 8080)",
+      "cmd": "kubectl -n rainier get svc vault-svc -o jsonpath='{.spec.type} {.spec.ports[0].port} {.spec.ports[0].targetPort} {.spec.selector.app}'",
+      "expect": { "equals": "ClusterIP 8080 8080 vault-agent" }
+    }
+  ],
   "method": "An ephemeral container is a sidecar injected into a running Pod without restarting it. It shares the Pod's network namespace always, and the target container's process namespace when --target is given, so from inside it you see the app's sockets and processes as if you were in the app container. Use it to observe what the app really does (listening port, process args, files via /proc/<pid>/root), then compare with what the Service expects and state the mismatch precisely.",
   "solution": [
     {

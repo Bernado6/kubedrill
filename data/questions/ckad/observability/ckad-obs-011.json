@@ -60,6 +60,38 @@
     "reasons.txt: exactly BackOff$ then Failed$, two lines, and identical to live reasons",
     "count.txt: one integer >= 1 with no spaces or text, e.g. 3$; may be lower than the live count if more events arrived after you wrote it, but never 0"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "by-start.txt equals the live Running Pods sorted by startTime, bare names",
+      "cmd": "kubectl -n etna get pods --field-selector=status.phase=Running --sort-by=.status.startTime -o name 2>/dev/null | sed 's#^pod/##' | diff - /opt/course/11/by-start.txt >/dev/null && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 1,
+      "label": "Pod bad is absent from by-start.txt",
+      "cmd": "grep -qx 'bad' /opt/course/11/by-start.txt && echo BAD-PRESENT || echo OK",
+      "expect": { "equals": "OK" }
+    },
+    {
+      "req": 2,
+      "label": "reasons.txt: BackOff then Failed, nothing else",
+      "cmd": "cat /opt/course/11/reasons.txt",
+      "expect": { "lines": ["BackOff", "Failed"] }
+    },
+    {
+      "req": 3,
+      "label": "count.txt is one positive integer",
+      "cmd": "cat /opt/course/11/count.txt",
+      "expect": { "matches": "^[1-9]\\d*$" }
+    },
+    {
+      "req": 3,
+      "label": "count.txt does not exceed the live Warning count for Pod bad",
+      "cmd": "[ \"$(tr -dc '0-9' < /opt/course/11/count.txt)\" -le \"$(kubectl -n etna get events --field-selector involvedObject.name=bad,type=Warning --no-headers 2>/dev/null | wc -l | tr -d ' ')\" ] 2>/dev/null && echo PLAUSIBLE || echo TOO-HIGH",
+      "expect": { "equals": "PLAUSIBLE" }
+    }
+  ],
   "method": "kubectl can do the filtering and ordering itself: --field-selector narrows the list on server-side fields such as status.phase, type or involvedObject.name, --sort-by orders it by one JSONPath field, and -o name / custom-columns / jsonpath choose the shape. Build each command step by step: get the list right, add the filter, add the sort, then pick the output format, and only then redirect to the file. Finish with cat -A on each file so a prefix, header or trailing space never costs the task.",
   "solution": [
     {

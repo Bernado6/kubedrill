@@ -67,6 +67,56 @@
     "importer-v2 events: SuccessfulCreate Created pod: importer-v2-xxxxx (exactly one) and Completed Job completed",
     "pods.txt: 1$ (single line, just the number)"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "failure.txt: reason and exit code, two lines",
+      "cmd": "cat /opt/course/11/failure.txt",
+      "expect": { "lines": ["reason=BackoffLimitExceeded", "exitcode=3"] }
+    },
+    {
+      "req": 1,
+      "label": "importer still there and unchanged (backoffLimit, verdict, command)",
+      "cmd": "kubectl -n puffin get job importer -o jsonpath='{.spec.backoffLimit} {.status.conditions[?(@.type==\"Failed\")].reason} {.spec.template.spec.containers[0].command}'",
+      "expect": { "equals": "2 BackoffLimitExceeded [\"sh\",\"-c\",\"echo starting; exit 3\"]" }
+    },
+    {
+      "req": 1,
+      "label": "importer's three failed Pods still exist",
+      "cmd": "kubectl -n puffin get pods -l batch.kubernetes.io/job-name=importer -o jsonpath='{range .items[*]}{.status.phase}:{.status.containerStatuses[0].state.terminated.exitCode} {end}' 2>/dev/null",
+      "expect": { "equals": "Failed:3 Failed:3 Failed:3" }
+    },
+    {
+      "req": 2,
+      "label": "importer-v2 spec: image, Never, backoffLimit 1, TTL 120 (or already removed by the TTL)",
+      "cmd": "kubectl -n puffin get job importer-v2 -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.template.spec.restartPolicy} {.spec.backoffLimit} ttl={.spec.ttlSecondsAfterFinished}' 2>/dev/null || echo TTL-FIRED",
+      "expect": { "matches": "^(busybox:1\\.36 Never 1 ttl=120|TTL-FIRED)$" }
+    },
+    {
+      "req": 2,
+      "label": "importer-v2 runs sh -c 'echo importing; sleep 2' (unless the TTL removed it)",
+      "cmd": "if kubectl -n puffin get job importer-v2 >/dev/null 2>&1; then c=$(kubectl -n puffin get job importer-v2 -o jsonpath='{.spec.template.spec.containers[0].command[*]} {.spec.template.spec.containers[0].args[*]}'); c=${c# }; c=${c% }; [ \"$c\" = 'sh -c echo importing; sleep 2' ] && echo CMD-OK || echo CMD-DIFF; else echo TTL-FIRED; fi",
+      "expect": { "matches": "^(CMD-OK|TTL-FIRED)$" }
+    },
+    {
+      "req": 2,
+      "label": "importer-v2 reached Complete (Job condition, or its Completed event after the TTL)",
+      "cmd": "if kubectl -n puffin get job importer-v2 >/dev/null 2>&1; then kubectl -n puffin get job importer-v2 -o jsonpath='{.status.conditions[?(@.type==\"Complete\")].status}'; else kubectl -n puffin get events --field-selector involvedObject.kind=Job,involvedObject.name=importer-v2,reason=Completed -o jsonpath='{.items[*].reason}' 2>/dev/null; fi",
+      "expect": { "matches": "^(True|Completed)$" }
+    },
+    {
+      "req": 3,
+      "label": "importer-v2 created exactly one Pod (SuccessfulCreate events)",
+      "cmd": "kubectl -n puffin get events --field-selector involvedObject.kind=Job,involvedObject.name=importer-v2,reason=SuccessfulCreate -o jsonpath='{.items[*].count}' 2>/dev/null | tr ' ' '\\n' | awk '{s+=$1} END{print s+0}'",
+      "expect": { "equals": "1" }
+    },
+    {
+      "req": 3,
+      "label": "pods.txt holds the bare number",
+      "cmd": "cat /opt/course/11/pods.txt",
+      "expect": { "lines": ["1"] }
+    }
+  ],
   "method": "A Job with restartPolicy Never does not restart containers; it creates a new Pod per attempt, and gives up once the failed count passes backoffLimit, writing a Failed condition with reason BackoffLimitExceeded. The why lives in two places: the Job's status.conditions for the controller's verdict, and each Pod's containerStatuses[].state.terminated.exitCode for the program's own verdict. A Job's template is immutable, so the fix is always a new Job: generate it with k create job --dry-run so the command array is right, then add the control fields, rather than copying the broken Job's YAML with its status, uid and controller-uid selector.",
   "solution": [
     {

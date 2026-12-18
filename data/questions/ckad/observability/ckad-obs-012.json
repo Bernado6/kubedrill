@@ -64,6 +64,38 @@
     "batchy live state: a waiting object with reason CrashLoopBackOff, or running if you caught the 5-second run window",
     "reason.txt: CrashLoopBackOff$ and nothing else"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "batchy.txt: exitcode=7 then message=disk quota exceeded",
+      "cmd": "cat /opt/course/12/batchy.txt",
+      "expect": { "lines": ["exitcode=7", "message=disk quota exceeded"] }
+    },
+    {
+      "req": 1,
+      "label": "neither Deployment edited or scaled (generation 1, replicas 1)",
+      "cmd": "kubectl -n ararat get deploy batchy quiet -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.generation} {.spec.replicas}{\"\\n\"}{end}' 2>/dev/null",
+      "expect": { "lines": ["batchy 1 1", "quiet 1 1"] }
+    },
+    {
+      "req": 1,
+      "label": "batchy.txt matches the live lastState of the Pod",
+      "cmd": "[ \"$(kubectl -n ararat get pods -l app=batchy -o jsonpath='exitcode={.items[0].status.containerStatuses[0].lastState.terminated.exitCode}{\"\\n\"}message={.items[0].status.containerStatuses[0].lastState.terminated.message}' 2>/dev/null)\" = \"$(cat /opt/course/12/batchy.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 2,
+      "label": "quiet.txt is the fallback termination message, text only",
+      "cmd": "cat /opt/course/12/quiet.txt",
+      "expect": { "equals": "fatal: config missing" }
+    },
+    {
+      "req": 3,
+      "label": "reason.txt is CrashLoopBackOff and nothing else",
+      "cmd": "cat /opt/course/12/reason.txt",
+      "expect": { "equals": "CrashLoopBackOff" }
+    }
+  ],
   "method": "A restarting container has two stories in its status: state is what it is doing now (waiting with reason CrashLoopBackOff, or briefly running), lastState.terminated is how the previous run ended: exitCode, reason and message. The message is only filled when the process wrote to /dev/termination-log, or when terminationMessagePolicy is FallbackToLogsOnError and the container exited non-zero, in which case the kubelet copies the tail of the log into it. Read everything from the Pod status with describe or jsonpath; logs --previous would show nothing for a process that never wrote to stdout.",
   "solution": [
     {

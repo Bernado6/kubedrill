@@ -62,6 +62,32 @@
     "backup.txt: bk$ then 14$",
     "line count: 2"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "first line of backup.txt is the short name bk",
+      "cmd": "head -1 /opt/course/9/backup.txt",
+      "expect": { "equals": "bk" }
+    },
+    {
+      "req": 3,
+      "label": "Backup nightly-db in nickel with source, schedule and retentionDays 14",
+      "cmd": "kubectl -n nickel get backups.ckad.example.com nightly-db -o jsonpath='{.spec}'",
+      "expect": { "equals": "{\"retentionDays\":14,\"schedule\":\"0 2 * * *\",\"source\":\"postgres://db.nickel.svc\"}" }
+    },
+    {
+      "req": 4,
+      "label": "backup.txt is exactly bk then 14",
+      "cmd": "cat /opt/course/9/backup.txt",
+      "expect": { "lines": ["bk", "14"] }
+    },
+    {
+      "req": 4,
+      "label": "second line equals retentionDays read from the cluster",
+      "cmd": "[ \"$(kubectl -n nickel get backups.ckad.example.com nightly-db -o jsonpath='{.spec.retentionDays}')\" = \"$(sed -n 2p /opt/course/9/backup.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    }
+  ],
   "method": "An unknown API is explored the same way as a built-in one: k api-resources with --api-group lists kind, resource name and short names; k explain <kind>.spec lists the fields, their types and the description text where constraints such as ranges usually appear. Then write the manifest with apiVersion <group>/<version> and the Kind from the CRD, apply it, and let the schema tell you if a value is out of range. Read values back with jsonpath on the object itself.",
   "solution": [
     {

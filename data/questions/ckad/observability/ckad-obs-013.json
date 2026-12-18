@@ -108,6 +108,56 @@
     "bound pv class: local-path",
     "class.txt: local-path$"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "why.txt: FailedScheduling then Pending",
+      "cmd": "cat /opt/course/13/why.txt",
+      "expect": { "lines": ["FailedScheduling", "Pending"] }
+    },
+    {
+      "req": 2,
+      "label": "no StorageClass created (only local-path)",
+      "cmd": "kubectl get sc -o name",
+      "expect": { "lines": ["storageclass.storage.k8s.io/local-path"] }
+    },
+    {
+      "req": 2,
+      "label": "cache-claim: class local-path, 1Gi, ReadWriteOnce, Bound",
+      "cmd": "kubectl -n shasta get pvc cache-claim -o jsonpath='{.spec.storageClassName} {.spec.resources.requests.storage} {.spec.accessModes} {.status.phase}'",
+      "expect": { "matches": "^local-path (1Gi|1024Mi) \\[\"ReadWriteOnce\"\\] Bound$" }
+    },
+    {
+      "req": 2,
+      "label": "Deployment cache ready, claimName and mount unchanged",
+      "cmd": "kubectl -n shasta get deploy cache -o jsonpath='{.status.readyReplicas} {.spec.template.spec.volumes[0].persistentVolumeClaim.claimName} {.spec.template.spec.containers[0].volumeMounts[0].mountPath}'",
+      "expect": { "equals": "1 cache-claim /usr/share/nginx/html" }
+    },
+    {
+      "req": 2,
+      "label": "exactly one cache Pod and it is Running",
+      "cmd": "kubectl -n shasta get pods -l app=cache -o jsonpath='{.items[*].status.phase}'",
+      "expect": { "equals": "Running" }
+    },
+    {
+      "req": 3,
+      "label": "class.txt is local-path",
+      "cmd": "cat /opt/course/13/class.txt",
+      "expect": { "equals": "local-path" }
+    },
+    {
+      "req": 3,
+      "label": "class.txt equals the storageClassName of the PV bound to cache-claim",
+      "cmd": "[ \"$(kubectl get pv \"$(kubectl -n shasta get pvc cache-claim -o jsonpath='{.spec.volumeName}')\" -o jsonpath='{.spec.storageClassName}' 2>/dev/null)\" = \"$(cat /opt/course/13/class.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 3,
+      "label": "scratch-claim left alone (still Pending, 500Mi)",
+      "cmd": "kubectl -n shasta get pvc scratch-claim -o jsonpath='{.status.phase} {.spec.resources.requests.storage} {.spec.storageClassName}'",
+      "expect": { "equals": "Pending 500Mi local-path" }
+    }
+  ],
   "method": "A Pending Pod that mounts a claim has two sides to inspect: the Pod's Events (the scheduler says 'pod has unbound immediate PersistentVolumeClaims', reason FailedScheduling) and the claim itself (kubectl describe pvc shows ProvisioningFailed: storageclass \"fast-ssd\" not found). Fixing means giving the claim a class that exists, and since a PVC's storageClassName is immutable, that is delete and recreate with the same name, size and access mode; the scheduler re-queues the Pod when the new claim appears. scratch-claim is a different case: the default local-path class uses volumeBindingMode WaitForFirstConsumer, so an unmounted claim stays Pending by design until a Pod using it is scheduled; that is not a fault and must be left alone.",
   "solution": [
     {

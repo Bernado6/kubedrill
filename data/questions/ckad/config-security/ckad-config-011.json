@@ -72,6 +72,56 @@
     "secret: Opaque azl2LTIwMjYtcG9ydGFs",
     "cookie.txt: k9v-2026-portal (no $ because base64 -d emits no newline; a trailing newline is tolerated), byte count 15 or 16"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "error.txt is exactly field is immutable",
+      "cmd": "cat /opt/course/11/error.txt",
+      "expect": { "lines": ["field is immutable"] }
+    },
+    {
+      "req": 1,
+      "label": "feature-flags still immutable with DARK_MODE true",
+      "cmd": "kubectl -n copper get cm feature-flags -o jsonpath='{.immutable} {.data.DARK_MODE}'",
+      "expect": { "equals": "true true" }
+    },
+    {
+      "req": 1,
+      "label": "Deployment portal: replicas, image and envFrom untouched",
+      "cmd": "kubectl -n copper get deploy portal -o jsonpath='{.spec.replicas} {.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].envFrom[0].configMapRef.name}'",
+      "expect": { "equals": "2 nginx:1.27-alpine feature-flags" }
+    },
+    {
+      "req": 2,
+      "label": "both portal replicas available and updated",
+      "cmd": "kubectl -n copper get deploy portal -o jsonpath='{.status.availableReplicas} {.status.updatedReplicas}'",
+      "expect": { "equals": "2 2" }
+    },
+    {
+      "req": 2,
+      "label": "DARK_MODE is true in every current portal Pod",
+      "cmd": "for p in $(kubectl -n copper get pods -l app=portal -o json | yq '.items[] | select(.metadata.deletionTimestamp == null) | .metadata.name'); do kubectl -n copper exec $p -- printenv DARK_MODE 2>/dev/null; done",
+      "expect": { "lines": ["true", "true"] }
+    },
+    {
+      "req": 3,
+      "label": "secret.yaml uses stringData with the plain value, no data block",
+      "cmd": "grep -q 'kind: *Secret' /opt/course/11/secret.yaml && echo KIND || echo NO-KIND; grep -q '^stringData:' /opt/course/11/secret.yaml && echo STRINGDATA || echo NO-STRINGDATA; grep -q '^data:' /opt/course/11/secret.yaml && echo DATA || echo NO-DATA; grep -Eq 'cookie-key: *.?k9v-2026-portal' /opt/course/11/secret.yaml && echo PLAIN || echo NO-PLAIN",
+      "expect": { "lines": ["KIND", "STRINGDATA", "NO-DATA", "PLAIN"] }
+    },
+    {
+      "req": 3,
+      "label": "Secret portal-session stores cookie-key as base64 of k9v-2026-portal",
+      "cmd": "kubectl -n copper get secret portal-session -o jsonpath='{.type} {.data.cookie-key}'",
+      "expect": { "equals": "Opaque azl2LTIwMjYtcG9ydGFs" }
+    },
+    {
+      "req": 4,
+      "label": "cookie.txt is k9v-2026-portal",
+      "cmd": "cat /opt/course/11/cookie.txt",
+      "expect": { "equals": "k9v-2026-portal" }
+    }
+  ],
   "method": "An immutable ConfigMap can never be updated in place: the API refuses every edit, patch or apply with 'field is immutable', so the only route is delete and recreate with the same name. Pods that take ConfigMap values through env or envFrom read them once at container start, so after the recreate the Deployment needs a restart to pick the new value up. For the Secret, stringData is a write-only convenience: you type plain text, the API base64-encodes it into data and stringData disappears from the stored object.",
   "solution": [
     {

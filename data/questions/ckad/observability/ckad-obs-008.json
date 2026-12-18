@@ -72,6 +72,62 @@
     "notifier env value: S3cret-smtp",
     "configmaps and secrets: only configmap/kube-root-ca.crt, configmap/uploader-conf and secret/smtp-creds (nothing created)"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "reasons.txt: FailedMount then CreateContainerConfigError",
+      "cmd": "cat /opt/course/8/reasons.txt",
+      "expect": { "lines": ["uploader=FailedMount", "notifier=CreateContainerConfigError"] }
+    },
+    {
+      "req": 2,
+      "label": "uploader volume points at ConfigMap uploader-conf, mount kept at /etc/app",
+      "cmd": "kubectl -n matterhorn get deploy uploader -o jsonpath='{.spec.template.spec.volumes[0].configMap.name} {.spec.template.spec.containers[0].volumeMounts[0].mountPath}'",
+      "expect": { "equals": "uploader-conf /etc/app" }
+    },
+    {
+      "req": 2,
+      "label": "volume items are either absent or reference key settings.yml",
+      "cmd": "kubectl -n matterhorn get deploy uploader -o jsonpath='items={.spec.template.spec.volumes[0].configMap.items[*].key}'",
+      "expect": { "matches": "^items=(settings\\.yml)?$" }
+    },
+    {
+      "req": 2,
+      "label": "the ConfigMap content is mounted under /etc/app",
+      "cmd": "kubectl -n matterhorn exec deploy/uploader -- sh -c 'cat /etc/app/*' 2>/dev/null",
+      "expect": { "equals": "max_upload_mb: 50" }
+    },
+    {
+      "req": 2,
+      "label": "no ConfigMap or Secret created or renamed",
+      "cmd": "kubectl -n matterhorn get cm,secret -o name | sort",
+      "expect": { "lines": ["configmap/kube-root-ca.crt", "configmap/uploader-conf", "secret/smtp-creds"] }
+    },
+    {
+      "req": 3,
+      "label": "SMTP_PASSWORD read from key password of Secret smtp-creds, no literal value",
+      "cmd": "kubectl -n matterhorn get deploy notifier -o jsonpath='{.spec.template.spec.containers[0].env[0].name} {.spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef.name} {.spec.template.spec.containers[0].env[0].valueFrom.secretKeyRef.key} value={.spec.template.spec.containers[0].env[0].value}'",
+      "expect": { "equals": "SMTP_PASSWORD smtp-creds password value=" }
+    },
+    {
+      "req": 3,
+      "label": "the container sees the real Secret value",
+      "cmd": "kubectl -n matterhorn exec deploy/notifier -- sh -c 'echo $SMTP_PASSWORD' 2>/dev/null",
+      "expect": { "equals": "S3cret-smtp" }
+    },
+    {
+      "req": 4,
+      "label": "both Deployments 1 ready and Available True",
+      "cmd": "kubectl -n matterhorn get deploy -o jsonpath='{range .items[*]}{.metadata.name} {.status.readyReplicas} {.status.conditions[?(@.type==\"Available\")].status}{\"\\n\"}{end}'",
+      "expect": { "lines": ["notifier 1 True", "uploader 1 True"] }
+    },
+    {
+      "req": 4,
+      "label": "every Pod 1/1 Running with 0 restarts",
+      "cmd": "kubectl -n matterhorn get pods --no-headers 2>/dev/null | awk '{print $2, $3, $4}' | sort -u",
+      "expect": { "lines": ["1/1 Running 0"] }
+    }
+  ],
   "method": "Both Pods are stuck before the process runs, so logs are empty and the answer is in status and Events. ContainerCreating that never ends means the kubelet cannot finish setting up volumes or the image: the Warning event FailedMount names the exact object or key it looked for. CreateContainerConfigError means the kubelet could not assemble the container's config, nearly always an env or envFrom reference to a missing Secret, ConfigMap or key; here the reason is in containerStatuses[].state.waiting.reason and the STATUS column, while the event reason is only Failed. In both cases compare the referenced name and key character by character with what k get cm/secret shows, then fix the Deployment template, never the Pod and never by creating a look-alike object. Record the reasons before the fix makes them disappear.",
   "solution": [
     {

@@ -68,6 +68,56 @@
     "live status portal.internal: 404",
     "status.txt: exactly two lines, before: 404$ then after: 200$"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "status.txt line 1 is before: 404",
+      "cmd": "sed -n 1p /opt/course/8/status.txt",
+      "expect": { "equals": "before: 404" }
+    },
+    {
+      "req": 2,
+      "label": "Ingress portal: class, host, path, pathType, backend",
+      "cmd": "kubectl -n neptune get ingress portal -o jsonpath='{.spec.ingressClassName} {.spec.rules[0].host} {.spec.rules[0].http.paths[0].path} {.spec.rules[0].http.paths[0].pathType} {.spec.rules[0].http.paths[0].backend.service.name}:{.spec.rules[0].http.paths[0].backend.service.port.number}'",
+      "expect": { "equals": "traefik portal.local /portal Prefix portal:80" }
+    },
+    {
+      "req": 2,
+      "label": "exactly one host rule and one path (no portal.internal left behind)",
+      "cmd": "kubectl -n neptune get ingress portal -o jsonpath='rules={.spec.rules[*].host} paths={.spec.rules[*].http.paths[*].path}'",
+      "expect": { "equals": "rules=portal.local paths=/portal" }
+    },
+    {
+      "req": 2,
+      "label": "Service and Deployment portal untouched",
+      "cmd": "kubectl -n neptune get svc portal -o jsonpath='{.spec.ports[0].port}/{.spec.ports[0].targetPort} {.spec.selector.app} '; kubectl -n neptune get deploy portal -o jsonpath='gen={.metadata.generation}'",
+      "expect": { "equals": "80/80 portal gen=1" }
+    },
+    {
+      "req": 2,
+      "label": "live: portal.local /portal answers 200",
+      "cmd": "curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Host: portal.local' http://192.168.100.22/portal",
+      "expect": { "equals": "200" }
+    },
+    {
+      "req": 2,
+      "label": "live: body comes from the portal backend",
+      "cmd": "curl -s -m 5 -H 'Host: portal.local' http://192.168.100.22/portal | grep -q 'portal ok' && echo PORTAL || echo OTHER",
+      "expect": { "equals": "PORTAL" }
+    },
+    {
+      "req": 2,
+      "label": "live: old host portal.internal no longer matches (404)",
+      "cmd": "curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Host: portal.internal' http://192.168.100.22/portal",
+      "expect": { "equals": "404" }
+    },
+    {
+      "req": 3,
+      "label": "status.txt has exactly before: 404 then after: 200",
+      "cmd": "cat /opt/course/8/status.txt",
+      "expect": { "lines": ["before: 404", "after: 200"] }
+    }
+  ],
   "method": "An Ingress that 404s has either not been programmed at all or is matching on something other than what you send. Walk the three joints in order and compare each with the other side: ingressClassName against k get ingressclass (a class no controller owns means the rule is never programmed), the host against the Host header you curl (a host rule is an exact string match), and the path plus pathType against the URL (Exact matches one literal path, Prefix matches the path and everything under it). Fix every wrong field in one k edit, then re-run the exact curl from the task.",
   "solution": [
     {

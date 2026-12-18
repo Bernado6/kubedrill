@@ -75,6 +75,80 @@
     "volume: a downwardAPI item with path labels and fieldRef fieldPath metadata.labels; mount: a volumeMount with mountPath /etc/podinfo",
     "env.txt: silver 128 100$"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "Pod introspect Running, busybox:1.36, labels app and tier",
+      "cmd": "kubectl -n silver get pod introspect -o jsonpath='{.status.phase} {.spec.containers[0].image} {.metadata.labels.app} {.metadata.labels.tier}'",
+      "expect": { "equals": "Running busybox:1.36 introspect debug" }
+    },
+    {
+      "req": 1,
+      "label": "container runs sleep 86400 (command or args)",
+      "cmd": "kubectl -n silver get pod introspect -o json | yq '.spec.containers[0] | ((.command // []) + (.args // [])) | join(\" \")'",
+      "expect": { "equals": "sleep 86400" }
+    },
+    {
+      "req": 1,
+      "label": "requests 100m/64Mi, limits 200m/128Mi",
+      "cmd": "kubectl -n silver get pod introspect -o jsonpath='{.spec.containers[0].resources}'",
+      "expect": { "equals": "{\"limits\":{\"cpu\":\"200m\",\"memory\":\"128Mi\"},\"requests\":{\"cpu\":\"100m\",\"memory\":\"64Mi\"}}" }
+    },
+    {
+      "req": 2,
+      "label": "POD_NAME, POD_NAMESPACE, POD_IP use fieldRef",
+      "cmd": "kubectl -n silver get pod introspect -o jsonpath='{.spec.containers[0].env[?(@.name==\"POD_NAME\")].valueFrom.fieldRef.fieldPath} {.spec.containers[0].env[?(@.name==\"POD_NAMESPACE\")].valueFrom.fieldRef.fieldPath} {.spec.containers[0].env[?(@.name==\"POD_IP\")].valueFrom.fieldRef.fieldPath}'",
+      "expect": { "equals": "metadata.name metadata.namespace status.podIP" }
+    },
+    {
+      "req": 2,
+      "label": "MEM_LIMIT and CPU_REQUEST use resourceFieldRef with divisors 1Mi and 1m",
+      "cmd": "kubectl -n silver get pod introspect -o jsonpath='{.spec.containers[0].env[?(@.name==\"MEM_LIMIT\")].valueFrom.resourceFieldRef.resource} {.spec.containers[0].env[?(@.name==\"MEM_LIMIT\")].valueFrom.resourceFieldRef.divisor} {.spec.containers[0].env[?(@.name==\"CPU_REQUEST\")].valueFrom.resourceFieldRef.resource} {.spec.containers[0].env[?(@.name==\"CPU_REQUEST\")].valueFrom.resourceFieldRef.divisor}'",
+      "expect": { "equals": "limits.memory 1Mi requests.cpu 1m" }
+    },
+    {
+      "req": 2,
+      "label": "no env var carries a hard-coded value",
+      "cmd": "kubectl -n silver get pod introspect -o jsonpath='{.spec.containers[0].env[*].value}' | grep -q . && echo HARDCODED || echo ALL-VALUEFROM",
+      "expect": { "equals": "ALL-VALUEFROM" }
+    },
+    {
+      "req": 2,
+      "label": "live values inside the container",
+      "cmd": "kubectl -n silver exec introspect -- sh -c 'echo NAME=$POD_NAME NS=$POD_NAMESPACE MEM=$MEM_LIMIT CPU=$CPU_REQUEST' 2>/dev/null",
+      "expect": { "equals": "NAME=introspect NS=silver MEM=128 CPU=100" }
+    },
+    {
+      "req": 2,
+      "label": "POD_IP equals the Pod's status.podIP",
+      "cmd": "[ \"$(kubectl -n silver exec introspect -- sh -c 'echo $POD_IP' 2>/dev/null)\" = \"$(kubectl -n silver get pod introspect -o jsonpath='{.status.podIP}')\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 3,
+      "label": "downwardAPI volume writes metadata.labels to the file labels",
+      "cmd": "kubectl -n silver get pod introspect -o json | yq '.spec.volumes[] | select(.downwardAPI != null) | .downwardAPI.items[] | .path + \" \" + .fieldRef.fieldPath'",
+      "expect": { "equals": "labels metadata.labels" }
+    },
+    {
+      "req": 3,
+      "label": "a volume is mounted at /etc/podinfo",
+      "cmd": "kubectl -n silver get pod introspect -o jsonpath='{.spec.containers[0].volumeMounts[?(@.mountPath==\"/etc/podinfo\")].mountPath}'",
+      "expect": { "equals": "/etc/podinfo" }
+    },
+    {
+      "req": 3,
+      "label": "/etc/podinfo/labels shows both labels, one per line",
+      "cmd": "kubectl -n silver exec introspect -- cat /etc/podinfo/labels 2>/dev/null | sort",
+      "expect": { "lines": ["app=\"introspect\"", "tier=\"debug\""] }
+    },
+    {
+      "req": 4,
+      "label": "env.txt is the single line silver 128 100",
+      "cmd": "cat /opt/course/12/env.txt",
+      "expect": { "lines": ["silver 128 100"] }
+    }
+  ],
   "method": "The downward API has two sources: fieldRef for Pod object fields (metadata.name, metadata.namespace, metadata.labels, status.podIP) and resourceFieldRef for the container's own requests and limits, where divisor chooses the unit the number is expressed in. Both can feed env vars; the volume form writes the same fields into files and is the only way to get labels or annotations, which are maps. Generate the Pod skeleton with k run, then paste the env and volume blocks from the kubernetes.io downward API pages and adjust names.",
   "solution": [
     {

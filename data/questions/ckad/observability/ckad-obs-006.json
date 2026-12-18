@@ -67,6 +67,44 @@
     "top-memory.txt: report-blue$",
     "node.txt: a percentage with the % sign, e.g. 9%$, within a few points of the live CPU% column (no node name, no cores)"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "top-pod.txt equals the live busiest Pod by CPU",
+      "cmd": "[ \"$(kubectl -n olympus top pod --no-headers --sort-by=cpu 2>/dev/null | head -1 | awk '{print $1}')\" = \"$(cat /opt/course/6/top-pod.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 2,
+      "label": "top-container.txt equals the live busiest container as pod/container",
+      "cmd": "[ \"$(kubectl -n olympus top pod --containers --no-headers --sort-by=cpu 2>/dev/null | head -1 | awk '{print $1\"/\"$2}')\" = \"$(cat /opt/course/6/top-container.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 3,
+      "label": "top-memory.txt equals the live biggest memory user",
+      "cmd": "[ \"$(kubectl -n olympus top pod --no-headers --sort-by=memory 2>/dev/null | head -1 | awk '{print $1}')\" = \"$(cat /opt/course/6/top-memory.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 3,
+      "label": "no Pod in olympus was modified, restarted or deleted",
+      "cmd": "kubectl -n olympus get pods -o jsonpath='{range .items[*]}{.metadata.name} {.status.containerStatuses[*].restartCount}{\"\\n\"}{end}'",
+      "expect": { "lines": ["report-blue 0", "report-gold 0 0", "report-green 0", "report-red 0"] }
+    },
+    {
+      "req": 4,
+      "label": "node.txt is a percentage with the % sign and nothing else",
+      "cmd": "cat /opt/course/6/node.txt",
+      "expect": { "matches": "^\\d+%$" }
+    },
+    {
+      "req": 4,
+      "label": "node.txt is within 25 points of the live CPU% column",
+      "cmd": "a=$(tr -dc '0-9' < /opt/course/6/node.txt); b=$(kubectl top node --no-headers 2>/dev/null | head -1 | awk '{print $3}' | tr -dc '0-9'); [ -n \"$a\" ] && [ -n \"$b\" ] && [ $(( a > b ? a - b : b - a )) -le 25 ] && echo CLOSE || echo FAR",
+      "expect": { "equals": "CLOSE" }
+    }
+  ],
   "method": "k top pod shows usage summed per Pod; k top pod --containers breaks it down per container, and the two rankings disagree when a Pod has several busy containers. k top node shows the node's totals with absolute and percent columns. --sort-by=cpu or memory puts the top consumer first and --no-headers makes the first line the answer, so a short awk picks the exact column. Read, do not estimate: the task is about the live numbers.",
   "solution": [
     {

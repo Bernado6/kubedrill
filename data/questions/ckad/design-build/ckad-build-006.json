@@ -75,6 +75,80 @@
     "save cmd: podman save -o /opt/course/6/api.tar plover/api:1.0 (or docker save -o ...)",
     "server.py untouched: 11"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "FROM python:3.12-alpine",
+      "cmd": "grep -Eq '^FROM[[:space:]]+python:3\\.12-alpine[[:space:]]*$' /opt/course/6/Dockerfile && echo FROM-OK || echo FROM-MISSING",
+      "expect": { "equals": "FROM-OK" }
+    },
+    {
+      "req": 1,
+      "label": "WORKDIR /app",
+      "cmd": "grep -Eq '^WORKDIR[[:space:]]+/app/?[[:space:]]*$' /opt/course/6/Dockerfile && echo WORKDIR-OK || echo WORKDIR-MISSING",
+      "expect": { "equals": "WORKDIR-OK" }
+    },
+    {
+      "req": 1,
+      "label": "COPY lands server.py in /app",
+      "cmd": "grep -Eq '^(COPY|ADD)[[:space:]].*server\\.py[[:space:]]+(/app/?|/app/server\\.py|\\.|\\./|server\\.py)[[:space:]]*$' /opt/course/6/Dockerfile && echo COPY-OK || echo COPY-MISSING",
+      "expect": { "equals": "COPY-OK" }
+    },
+    {
+      "req": 1,
+      "label": "Dockerfile has Unix line endings",
+      "cmd": "grep -q $'\\r' /opt/course/6/Dockerfile && echo CRLF || echo LF-ONLY",
+      "expect": { "equals": "LF-ONLY" }
+    },
+    {
+      "req": 1,
+      "label": "server.py untouched (11 lines, still on PORT 8080)",
+      "cmd": "echo \"$(wc -l < /opt/course/6/server.py | tr -d ' ') $(grep -c 'os.environ.get(\"PORT\", \"8080\")' /opt/course/6/server.py)\"",
+      "expect": { "equals": "11 1" }
+    },
+    {
+      "req": 2,
+      "label": "RUN creates appuser with UID 10001",
+      "cmd": "grep -Eq '^RUN[[:space:]].*(adduser|useradd).*10001.*appuser|^RUN[[:space:]].*(adduser|useradd).*appuser.*10001' /opt/course/6/Dockerfile && echo ADDUSER-OK || echo ADDUSER-MISSING",
+      "expect": { "equals": "ADDUSER-OK" }
+    },
+    {
+      "req": 2,
+      "label": "USER appuser (or 10001) after the RUN that creates it",
+      "cmd": "u=$(grep -nE '^USER[[:space:]]+(appuser|10001)[[:space:]]*$' /opt/course/6/Dockerfile | head -1 | cut -d: -f1); r=$(grep -nE '^RUN[[:space:]].*(adduser|useradd)' /opt/course/6/Dockerfile | head -1 | cut -d: -f1); [ -n \"$u\" ] && [ -n \"$r\" ] && [ \"$r\" -lt \"$u\" ] && echo USER-OK || echo USER-BAD",
+      "expect": { "equals": "USER-OK" }
+    },
+    {
+      "req": 3,
+      "label": "EXPOSE 8080",
+      "cmd": "grep -Eq '^EXPOSE[[:space:]]+8080([[:space:]]|/tcp)*$' /opt/course/6/Dockerfile && echo EXPOSE-OK || echo EXPOSE-MISSING",
+      "expect": { "equals": "EXPOSE-OK" }
+    },
+    {
+      "req": 3,
+      "label": "CMD in exec form running python server.py",
+      "cmd": "grep -Eq '^CMD[[:space:]]+\\[[[:space:]]*\"python3?\"[[:space:]]*,[[:space:]]*\"(/app/)?server\\.py\"[[:space:]]*\\][[:space:]]*$' /opt/course/6/Dockerfile && echo CMD-OK || echo CMD-BAD",
+      "expect": { "equals": "CMD-OK" }
+    },
+    {
+      "req": 4,
+      "label": "build.txt has exactly two non-empty lines",
+      "cmd": "grep -c . /opt/course/6/build.txt",
+      "expect": { "equals": "2" }
+    },
+    {
+      "req": 4,
+      "label": "build command tags plover/api:1.0",
+      "cmd": "grep -Eq '^(podman|docker) build .*(-t|--tag)[= ]plover/api:1\\.0' /opt/course/6/build.txt && echo BUILD-OK || echo BUILD-MISSING",
+      "expect": { "equals": "BUILD-OK" }
+    },
+    {
+      "req": 4,
+      "label": "save command writes api.tar",
+      "cmd": "grep -Eq '^(podman|docker) (image )?save .*api\\.tar' /opt/course/6/build.txt && echo SAVE-OK || echo SAVE-MISSING",
+      "expect": { "equals": "SAVE-OK" }
+    }
+  ],
   "method": "A Dockerfile is read top to bottom and every instruction is a layer, so order follows the lifecycle: FROM the base, prepare the filesystem (WORKDIR, COPY), create the user while you are still root (RUN adduser), then drop privileges (USER), then describe the runtime (EXPOSE, CMD). Alpine images have no useradd; the BusyBox tool is adduser -D -u <uid> <name>. Exec-form CMD is a JSON array with double quotes so the process gets PID 1 and receives signals. There is no builder on this node: the exam command set is podman build / podman image ls / podman save, which you write for the record.",
   "solution": [
     {

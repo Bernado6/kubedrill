@@ -62,6 +62,44 @@
     "reason.txt: FailedCreate$",
     "quota.txt: requests.cpu: <used>/<hard> equal to the live describe row, e.g. requests.cpu: 800m/1$ with 200m requests"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "reason.txt is the single word FailedCreate",
+      "cmd": "cat /opt/course/5/reason.txt",
+      "expect": { "lines": ["FailedCreate"] }
+    },
+    {
+      "req": 2,
+      "label": "catalog has 4 replicas, all available",
+      "cmd": "kubectl -n radon get deploy catalog -o jsonpath='{.spec.replicas} {.status.availableReplicas}'",
+      "expect": { "equals": "4 4" }
+    },
+    {
+      "req": 2,
+      "label": "four catalog Pods Running, none Pending or Terminating",
+      "cmd": "kubectl -n radon get pods -l app=catalog --no-headers 2>/dev/null | awk '{print $3}' | sort | uniq -c | tr -s ' '",
+      "expect": { "equals": "4 Running" }
+    },
+    {
+      "req": 2,
+      "label": "container CPU request fits 4 Pods into 1 CPU (at most 250m)",
+      "cmd": "kubectl -n radon get deploy catalog -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}'",
+      "expect": { "matches": "^([1-9][0-9]?|1[0-9][0-9]|2[0-4][0-9]|250)m$" }
+    },
+    {
+      "req": 2,
+      "label": "ResourceQuota radon-quota unchanged",
+      "cmd": "kubectl -n radon get quota radon-quota -o jsonpath='{.spec.hard}'",
+      "expect": { "equals": "{\"pods\":\"6\",\"requests.cpu\":\"1\",\"requests.memory\":\"1Gi\"}" }
+    },
+    {
+      "req": 3,
+      "label": "quota.txt equals the live requests.cpu used/hard row",
+      "cmd": "[ \"$(kubectl -n radon get quota radon-quota -o jsonpath='requests.cpu: {.status.used.requests\\.cpu}/{.status.hard.requests\\.cpu}')\" = \"$(cat /opt/course/5/quota.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    }
+  ],
   "method": "A ResourceQuota is enforced at admission: a Pod whose requests would push the Namespace total over hard is refused before it exists, so k get pods shows nothing wrong, only fewer Pods. The object that tried to create them is the ReplicaSet, so its Events carry the reason and the exact 'exceeded quota' message. Do the arithmetic from the quota: hard divided by replicas gives the per-Pod ceiling. Remember that a rolling update keeps the old Pods, with their old requests, while the surge Pods come up, so under a tight quota the update itself deadlocks; scale to 0, change the requests, scale back up, then read the quota's used column.",
   "solution": [
     {

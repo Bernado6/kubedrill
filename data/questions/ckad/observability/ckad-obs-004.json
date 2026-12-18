@@ -72,6 +72,56 @@
     "indexer node: quantum",
     "metrics-agent image command: nginx:1.27-alpine followed by nothing, or a command that uses /etc/nginx/nginx.conf"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "causes.txt: three lines, alphabetical, accepted status per Deployment",
+      "cmd": "cat /opt/course/4/causes.txt",
+      "expect": { "matches": "^cache=(ImagePullBackOff|ErrImagePull)\\nindexer=Pending\\nmetrics-agent=(CrashLoopBackOff|Error)$" }
+    },
+    {
+      "req": 2,
+      "label": "cache image is nginx:1.27-alpine, replicas still 1",
+      "cmd": "kubectl -n elbrus get deploy cache -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.replicas}'",
+      "expect": { "equals": "nginx:1.27-alpine 1" }
+    },
+    {
+      "req": 3,
+      "label": "indexer nodeSelector uses the standard hostname label, replicas still 1",
+      "cmd": "kubectl -n elbrus get deploy indexer -o jsonpath='{.spec.template.spec.nodeSelector} {.spec.replicas}'",
+      "expect": { "equals": "{\"kubernetes.io/hostname\":\"quantum\"} 1" }
+    },
+    {
+      "req": 3,
+      "label": "the running indexer Pod sits on quantum",
+      "cmd": "kubectl -n elbrus get pods -l app=indexer --field-selector=status.phase=Running -o jsonpath='{.items[*].spec.nodeName}'",
+      "expect": { "equals": "quantum" }
+    },
+    {
+      "req": 4,
+      "label": "metrics-agent image unchanged, replicas still 1",
+      "cmd": "kubectl -n elbrus get deploy metrics-agent -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.replicas}'",
+      "expect": { "equals": "nginx:1.27-alpine 1" }
+    },
+    {
+      "req": 4,
+      "label": "metrics-agent no longer points at nginx.cfg",
+      "cmd": "kubectl -n elbrus get deploy metrics-agent -o jsonpath='{.spec.template.spec.containers[0].command} {.spec.template.spec.containers[0].args}' | grep -q 'nginx.cfg' && echo STILL-CFG || echo OK",
+      "expect": { "equals": "OK" }
+    },
+    {
+      "req": 5,
+      "label": "every Deployment 1/1 ready",
+      "cmd": "kubectl -n elbrus get deploy -o jsonpath='{range .items[*]}{.metadata.name} {.spec.replicas} {.status.readyReplicas}{\"\\n\"}{end}'",
+      "expect": { "lines": ["cache 1 1", "indexer 1 1", "metrics-agent 1 1"] }
+    },
+    {
+      "req": 5,
+      "label": "every Pod 1/1 Running with 0 restarts",
+      "cmd": "kubectl -n elbrus get pods --no-headers 2>/dev/null | awk '{print $2, $3, $4}' | sort -u",
+      "expect": { "lines": ["1/1 Running 0"] }
+    }
+  ],
   "method": "Read the STATUS column first, it names the layer: ImagePull is the image name or registry, CrashLoop is the process inside (read logs, --previous if needed), Pending is scheduling (read describe Events, the scheduler says why). Then fix each at that layer with one k edit deploy and let the rollout replace the Pod. Record what you saw before you change it, because fixing destroys the evidence.",
   "solution": [
     {

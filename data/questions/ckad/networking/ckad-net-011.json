@@ -83,6 +83,80 @@
     "type.txt: kubernetes.io/tls$ and nothing else",
     "subject.txt: subject=CN = vault.local$, one line, spaces around the = exactly as OpenSSL 3 prints them"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "Secret vault-tls is type kubernetes.io/tls",
+      "cmd": "kubectl -n ganymede get secret vault-tls -o jsonpath='{.type}'",
+      "expect": { "equals": "kubernetes.io/tls" }
+    },
+    {
+      "req": 1,
+      "label": "certificate in the Secret has CN vault.local",
+      "cmd": "kubectl -n ganymede get secret vault-tls -o jsonpath='{.data.tls\\.crt}' | base64 -d | openssl x509 -noout -subject",
+      "expect": { "matches": "^subject=\\s*CN\\s*=\\s*vault\\.local$" }
+    },
+    {
+      "req": 1,
+      "label": "Secret holds the same certificate as /opt/course/11/tls.crt",
+      "cmd": "[ \"$(kubectl -n ganymede get secret vault-tls -o jsonpath='{.data.tls\\.crt}' | base64 -d)\" = \"$(cat /opt/course/11/tls.crt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 2,
+      "label": "Ingress vault-ui: class traefik, host vault.local",
+      "cmd": "kubectl -n ganymede get ingress vault-ui -o jsonpath='{.spec.ingressClassName} {.spec.rules[0].host}'",
+      "expect": { "equals": "traefik vault.local" }
+    },
+    {
+      "req": 2,
+      "label": "one path: / Prefix to vault-ui:80",
+      "cmd": "kubectl -n ganymede get ingress vault-ui -o json | yq '.spec.rules[].http.paths[] | .path, .pathType, .backend.service.name, .backend.service.port.number'",
+      "expect": { "lines": ["/", "Prefix", "vault-ui", "80"] }
+    },
+    {
+      "req": 2,
+      "label": "tls block for vault.local using Secret vault-tls",
+      "cmd": "kubectl -n ganymede get ingress vault-ui -o jsonpath='{.spec.tls[0].hosts} {.spec.tls[0].secretName}'",
+      "expect": { "equals": "[\"vault.local\"] vault-tls" }
+    },
+    {
+      "req": 2,
+      "label": "Service and Deployment vault-ui untouched",
+      "cmd": "kubectl -n ganymede get svc vault-ui -o jsonpath='{.spec.type} {.spec.ports[0].port}/{.spec.ports[0].targetPort} '; kubectl -n ganymede get deploy vault-ui -o jsonpath='gen={.metadata.generation}'",
+      "expect": { "equals": "ClusterIP 80/80 gen=1" }
+    },
+    {
+      "req": 2,
+      "label": "live: https vault.local answers 200",
+      "cmd": "curl -sk -m 5 -o /dev/null -w '%{http_code}' -H 'Host: vault.local' https://192.168.100.22/",
+      "expect": { "equals": "200" }
+    },
+    {
+      "req": 3,
+      "label": "https.txt is 200",
+      "cmd": "cat /opt/course/11/https.txt",
+      "expect": { "equals": "200" }
+    },
+    {
+      "req": 3,
+      "label": "type.txt is kubernetes.io/tls",
+      "cmd": "cat /opt/course/11/type.txt",
+      "expect": { "equals": "kubernetes.io/tls" }
+    },
+    {
+      "req": 4,
+      "label": "live: Traefik serves the vault.local certificate for SNI vault.local",
+      "cmd": "openssl s_client -connect 192.168.100.22:443 -servername vault.local </dev/null 2>/dev/null | openssl x509 -noout -subject",
+      "expect": { "matches": "^subject=\\s*CN\\s*=\\s*vault\\.local$" }
+    },
+    {
+      "req": 4,
+      "label": "subject.txt is the one subject line",
+      "cmd": "cat /opt/course/11/subject.txt",
+      "expect": { "matches": "^subject=\\s*CN\\s*=\\s*vault\\.local$" }
+    }
+  ],
   "method": "HTTPS at the Ingress needs three parts in the same namespace: a Secret of type kubernetes.io/tls holding tls.crt and tls.key, an Ingress rule for the host, and a tls block in that Ingress naming the host and the Secret. k create secret tls and k create ingress with ,tls= build all of it without YAML. Verification has two halves because they fail independently: the Host header picks the route (status 200), while SNI (-servername) picks the certificate, so only the s_client subject proves the Secret is actually wired in.",
   "solution": [
     {

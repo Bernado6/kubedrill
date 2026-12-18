@@ -95,6 +95,56 @@
     "ready-pods.txt: two lines, each a Pod name ending in $ (no pod/ prefix, no header)",
     "file matches live pods: MATCH"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "liveness httpGet path, port and the four timing fields",
+      "cmd": "kubectl -n everest get deploy gateway -o jsonpath='{.spec.template.spec.containers[0].livenessProbe.httpGet.path} {.spec.template.spec.containers[0].livenessProbe.httpGet.port} {.spec.template.spec.containers[0].livenessProbe.initialDelaySeconds} {.spec.template.spec.containers[0].livenessProbe.periodSeconds} {.spec.template.spec.containers[0].livenessProbe.timeoutSeconds} {.spec.template.spec.containers[0].livenessProbe.failureThreshold}'",
+      "expect": { "equals": "/healthz 8080 5 10 2 3" }
+    },
+    {
+      "req": 1,
+      "label": "image, args and replicas untouched",
+      "cmd": "kubectl -n everest get deploy gateway -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].args} {.spec.replicas}'",
+      "expect": { "equals": "registry.k8s.io/e2e-test-images/agnhost:2.47 [\"netexec\",\"--http-port=8080\"] 2" }
+    },
+    {
+      "req": 1,
+      "label": "Service gateway-svc untouched (port 80 → targetPort 8080)",
+      "cmd": "kubectl -n everest get svc gateway-svc -o jsonpath='{.spec.ports[0].port} {.spec.ports[0].targetPort} {.spec.selector.app}'",
+      "expect": { "equals": "80 8080 gateway" }
+    },
+    {
+      "req": 2,
+      "label": "readiness httpGet path, port, initialDelay and period",
+      "cmd": "kubectl -n everest get deploy gateway -o jsonpath='{.spec.template.spec.containers[0].readinessProbe.httpGet.path} {.spec.template.spec.containers[0].readinessProbe.httpGet.port} {.spec.template.spec.containers[0].readinessProbe.initialDelaySeconds} {.spec.template.spec.containers[0].readinessProbe.periodSeconds}'",
+      "expect": { "equals": "/healthz 8080 3 5" }
+    },
+    {
+      "req": 3,
+      "label": "Deployment reports 2 ready replicas",
+      "cmd": "kubectl -n everest get deploy gateway -o jsonpath='{.spec.replicas} {.status.readyReplicas}'",
+      "expect": { "equals": "2 2" }
+    },
+    {
+      "req": 3,
+      "label": "every gateway Pod is 1/1 Running with 0 restarts",
+      "cmd": "kubectl -n everest get pods -l app=gateway --no-headers 2>/dev/null | awk '{print $2, $3, $4}' | sort -u",
+      "expect": { "lines": ["1/1 Running 0"] }
+    },
+    {
+      "req": 3,
+      "label": "Service endpoints: port 8080 and two addresses",
+      "cmd": "kubectl -n everest get ep gateway-svc -o jsonpath='{.subsets[0].ports[0].port} {.subsets[*].addresses[*].ip}' | awk '{print $1, NF-1}'",
+      "expect": { "equals": "8080 2" }
+    },
+    {
+      "req": 4,
+      "label": "ready-pods.txt has exactly the gateway Pod names, nothing else",
+      "cmd": "diff <(sort /opt/course/1/ready-pods.txt) <(kubectl -n everest get pods -l app=gateway -o jsonpath='{range .items[*]}{.metadata.name}{\"\\n\"}{end}' | sort) >/dev/null && echo MATCH || echo DIFFERENT",
+      "expect": { "equals": "MATCH" }
+    }
+  ],
   "method": "Probes live inside the container spec, so change the Deployment template and let the rollout replace the Pods. The probe port is the port the process listens on inside the container, never the Service port. Set exactly the fields the task names, check the rollout, then verify from the Pod side (Ready, restarts) and the Service side (endpoints).",
   "solution": [
     {

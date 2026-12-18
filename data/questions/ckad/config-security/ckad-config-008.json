@@ -97,6 +97,38 @@
     "greedy resources: {\"limits\":{\"cpu\":\"500m\",\"memory\":\"512Mi\"},\"requests\":{\"cpu\":\"500m\",\"memory\":\"512Mi\"}}",
     "pods: plain and greedy both 1/1 Running"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "Pod plain Running with the LimitRange defaults applied",
+      "cmd": "kubectl -n cobalt get pod plain -o jsonpath='{.status.phase} {.spec.containers[0].image} {.spec.containers[0].resources}'",
+      "expect": { "equals": "Running nginx:1.27-alpine {\"limits\":{\"cpu\":\"200m\",\"memory\":\"256Mi\"},\"requests\":{\"cpu\":\"100m\",\"memory\":\"128Mi\"}}" }
+    },
+    {
+      "req": 1,
+      "label": "defaults.txt is the requests map as jsonpath prints it",
+      "cmd": "cat /opt/course/8/defaults.txt",
+      "expect": { "equals": "{\"cpu\":\"100m\",\"memory\":\"128Mi\"}" }
+    },
+    {
+      "req": 2,
+      "label": "rejected.txt holds the Forbidden maximum-CPU error for 800m",
+      "cmd": "grep -q 'Forbidden' /opt/course/8/rejected.txt && echo FORBIDDEN || echo NO-FORBIDDEN; grep -q 'maximum cpu usage per Container is 500m' /opt/course/8/rejected.txt && echo MAXIMUM || echo NO-MAXIMUM; grep -q '800m' /opt/course/8/rejected.txt && echo 800m || echo NO-800m",
+      "expect": { "lines": ["FORBIDDEN", "MAXIMUM", "800m"] }
+    },
+    {
+      "req": 3,
+      "label": "Pod greedy Running at 500m/512Mi for both requests and limits",
+      "cmd": "kubectl -n cobalt get pod greedy -o jsonpath='{.status.phase} {.spec.containers[0].image} {.spec.containers[0].resources}'",
+      "expect": { "equals": "Running nginx:1.27-alpine {\"limits\":{\"cpu\":\"500m\",\"memory\":\"512Mi\"},\"requests\":{\"cpu\":\"500m\",\"memory\":\"512Mi\"}}" }
+    },
+    {
+      "req": 3,
+      "label": "LimitRange cobalt-limits unchanged (max still 500m/512Mi)",
+      "cmd": "kubectl -n cobalt get limitrange cobalt-limits -o jsonpath='{.spec.limits[0].max} {.spec.limits[0].default} {.spec.limits[0].defaultRequest}'",
+      "expect": { "equals": "{\"cpu\":\"500m\",\"memory\":\"512Mi\"} {\"cpu\":\"200m\",\"memory\":\"256Mi\"} {\"cpu\":\"100m\",\"memory\":\"128Mi\"}" }
+    }
+  ],
   "method": "A LimitRange is an admission plugin that does two things to every new container in its namespace: it fills in missing requests (defaultRequest) and limits (default), and it refuses values outside min and max. So read it with describe, create a bare Pod to see the mutation, provoke the max check with a value above it and capture stderr, then create the Pod at exactly the max. Remember Pod validation runs too: a request above its (defaulted) limit fails with a different message.",
   "solution": [
     {

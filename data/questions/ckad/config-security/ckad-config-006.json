@@ -115,6 +115,62 @@
     "id.txt: the same line as above ending in $, no uid names in parentheses",
     "read-only root, writable /www: touch: /etc/probe: Read-only file system, then www-writable"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "1 replica, container web, busybox:1.36, containerPort 8080",
+      "cmd": "kubectl -n lithium get deploy hardened-web -o jsonpath='{.spec.replicas} {.spec.template.spec.containers[0].name} {.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].ports[0].containerPort}'",
+      "expect": { "equals": "1 web busybox:1.36 8080" }
+    },
+    {
+      "req": 1,
+      "label": "container runs httpd -f -p 8080 -h /www (command or args)",
+      "cmd": "kubectl -n lithium get deploy hardened-web -o json | yq '.spec.template.spec.containers[0] | ((.command // []) + (.args // [])) | join(\" \")'",
+      "expect": { "equals": "httpd -f -p 8080 -h /www" }
+    },
+    {
+      "req": 2,
+      "label": "Pod-level runAsUser 1000, runAsGroup 3000, fsGroup 2000",
+      "cmd": "kubectl -n lithium get deploy hardened-web -o jsonpath='{.spec.template.spec.securityContext.runAsUser} {.spec.template.spec.securityContext.runAsGroup} {.spec.template.spec.securityContext.fsGroup}'",
+      "expect": { "equals": "1000 3000 2000" }
+    },
+    {
+      "req": 3,
+      "label": "container: no privilege escalation, read-only root, drop ALL, add NET_BIND_SERVICE",
+      "cmd": "kubectl -n lithium get deploy hardened-web -o jsonpath='{.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation} {.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem} {.spec.template.spec.containers[0].securityContext.capabilities.drop} {.spec.template.spec.containers[0].securityContext.capabilities.add}'",
+      "expect": { "equals": "false true [\"ALL\"] [\"NET_BIND_SERVICE\"]" }
+    },
+    {
+      "req": 4,
+      "label": "emptyDir volume www mounted at /www",
+      "cmd": "kubectl -n lithium get deploy hardened-web -o json | yq '(.spec.template.spec.volumes[] | select(.name == \"www\") | has(\"emptyDir\")), (.spec.template.spec.containers[0].volumeMounts[] | select(.name == \"www\") | .mountPath)'",
+      "expect": { "lines": ["true", "/www"] }
+    },
+    {
+      "req": 4,
+      "label": "Pod Running, Ready, 0 restarts",
+      "cmd": "kubectl -n lithium get pods -o jsonpath='{range .items[*]}{.status.phase} {.status.containerStatuses[0].ready} {.status.containerStatuses[0].restartCount}{\"\\n\"}{end}'",
+      "expect": { "lines": ["Running true 0"] }
+    },
+    {
+      "req": 4,
+      "label": "root filesystem read-only, /www writable",
+      "cmd": "kubectl -n lithium exec deploy/hardened-web -- sh -c 'touch /etc/probe 2>/dev/null && echo ROOT-WRITABLE || echo ROOT-READONLY; touch /www/probe 2>/dev/null && echo WWW-WRITABLE || echo WWW-READONLY' 2>/dev/null",
+      "expect": { "lines": ["ROOT-READONLY", "WWW-WRITABLE"] }
+    },
+    {
+      "req": 5,
+      "label": "id.txt equals id run inside the container",
+      "cmd": "[ \"$(kubectl -n lithium exec deploy/hardened-web -- id 2>/dev/null)\" = \"$(cat /opt/course/6/id.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 5,
+      "label": "id.txt shows uid 1000, gid 3000 and group 2000",
+      "cmd": "cat /opt/course/6/id.txt",
+      "expect": { "matches": "^uid=1000 gid=3000 groups=(2000,3000|3000,2000|2000)$" }
+    }
+  ],
   "method": "Generate the Deployment with kubectl create and dry-run, then add two securityContext blocks in vim: identity fields (runAsUser, runAsGroup, fsGroup) go at Pod level under spec.template.spec, privilege fields (allowPrivilegeEscalation, readOnlyRootFilesystem, capabilities) go under the container. A read-only root filesystem means every path the process writes to needs a volume, so mount an emptyDir where the app works. Apply, wait for the rollout, then prove the identity with k exec ... -- id, not with id on the node.",
   "solution": [
     {

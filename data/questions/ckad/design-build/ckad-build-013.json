@@ -72,6 +72,68 @@
     "configmap untouched: {\"app.conf\":\"mode=prod\"}",
     "env.txt: MODE=prod (a trailing $ is optional: the jsonpath given in the task prints no newline)"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "Deployment: 2 replicas, 2 ready, 2 available",
+      "cmd": "kubectl -n oriole get deploy legacy-api -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.status.availableReplicas}'",
+      "expect": { "equals": "2 2 2" }
+    },
+    {
+      "req": 1,
+      "label": "selector and template carry app=legacy-api and tier=api",
+      "cmd": "kubectl -n oriole get deploy legacy-api -o jsonpath='{.spec.selector.matchLabels.app} {.spec.selector.matchLabels.tier} / {.spec.template.metadata.labels.app} {.spec.template.metadata.labels.tier}'",
+      "expect": { "equals": "legacy-api api / legacy-api api" }
+    },
+    {
+      "req": 1,
+      "label": "container api with image, env and requests",
+      "cmd": "kubectl -n oriole get deploy legacy-api -o jsonpath='{.spec.template.spec.containers[*].name} {.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].env} {.spec.template.spec.containers[0].resources.requests}'",
+      "expect": { "equals": "api nginx:1.27-alpine [{\"name\":\"MODE\",\"value\":\"prod\"}] {\"cpu\":\"100m\"}" }
+    },
+    {
+      "req": 1,
+      "label": "/etc/api mount is backed by ConfigMap api-conf",
+      "cmd": "kubectl -n oriole get deploy legacy-api -o json | yq '(.spec.template.spec.containers[0].volumeMounts[] | select(.mountPath==\"/etc/api\") | .name) as $n | .spec.template.spec.volumes[] | select(.name==$n) | .configMap.name'",
+      "expect": { "equals": "api-conf" }
+    },
+    {
+      "req": 1,
+      "label": "no leftovers from the live Pod in the template",
+      "cmd": "kubectl -n oriole get deploy legacy-api -o jsonpath='nodeName={.spec.template.spec.nodeName} name={.spec.template.metadata.name} uid={.spec.template.metadata.uid} rv={.spec.template.metadata.resourceVersion}'",
+      "expect": { "equals": "nodeName= name= uid= rv=" }
+    },
+    {
+      "req": 1,
+      "label": "ConfigMap and Service untouched",
+      "cmd": "kubectl -n oriole get cm api-conf -o jsonpath='{.data}'; echo; kubectl -n oriole get svc legacy-api -o jsonpath='{.spec.selector} {.spec.ports[0].port}'",
+      "expect": { "lines": ["{\"app.conf\":\"mode=prod\"}", "{\"app\":\"legacy-api\",\"tier\":\"api\"} 80"] }
+    },
+    {
+      "req": 2,
+      "label": "bare Pod legacy-api is gone",
+      "cmd": "kubectl -n oriole get pod legacy-api >/dev/null 2>&1 && echo STILL-THERE || echo GONE",
+      "expect": { "equals": "GONE" }
+    },
+    {
+      "req": 2,
+      "label": "exactly two labelled Pods, both Running and owned by a ReplicaSet",
+      "cmd": "kubectl -n oriole get pods -l app=legacy-api,tier=api -o jsonpath='{range .items[*]}{.metadata.ownerReferences[0].kind} {.status.phase}{\"\\n\"}{end}'",
+      "expect": { "lines": ["ReplicaSet Running", "ReplicaSet Running"] }
+    },
+    {
+      "req": 2,
+      "label": "Service has exactly two ready endpoints",
+      "cmd": "kubectl -n oriole get endpointslice -l kubernetes.io/service-name=legacy-api -o jsonpath='{range .items[*].endpoints[*]}{.conditions.ready}{\"\\n\"}{end}' | grep -c true",
+      "expect": { "equals": "2" }
+    },
+    {
+      "req": 3,
+      "label": "env.txt holds MODE=prod",
+      "cmd": "cat /opt/course/13/env.txt",
+      "expect": { "lines": ["MODE=prod"] }
+    }
+  ],
   "method": "A Deployment is a Pod spec wrapped in a template plus replicas and a selector, so the work is moving the Pod's labels, container and volumes under spec.template and nothing else. The live Pod's YAML is full of server-added fields (status, uid, resourceVersion, nodeName, creationTimestamp, the kube-api-access volume, default policies) that do not belong in a template, so the safer exam move is to generate a clean Deployment with k create deploy --dry-run and paste only the labels, env, resources, volumeMounts and volumes blocks from the Pod. The Service picks Pods by labels, not by owner, so the Deployment's Pods join the endpoints as soon as they are Ready; delete the bare Pod only once they are, and the endpoint count never touches zero.",
   "solution": [
     {

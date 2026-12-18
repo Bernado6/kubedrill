@@ -71,6 +71,68 @@
     "endpoints: one IP:8080 entry",
     "http through the service: 200 followed by pod \"tmp-check\" deleted"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "reason.txt is the bare token CreateContainerConfigError",
+      "cmd": "cat /opt/course/7/reason.txt",
+      "expect": { "equals": "CreateContainerConfigError" }
+    },
+    {
+      "req": 2,
+      "label": "runAsNonRoot still true (Pod or container), no runAsUser 0",
+      "cmd": "kubectl -n sodium get deploy secure-nginx -o jsonpath='pod={.spec.template.spec.securityContext.runAsNonRoot} container={.spec.template.spec.containers[0].securityContext.runAsNonRoot} user={.spec.template.spec.securityContext.runAsUser}{.spec.template.spec.containers[0].securityContext.runAsUser}'",
+      "expect": { "matches": "^(pod=true container=\\w*|pod=\\w* container=true) user=([1-9][0-9]*)?$" }
+    },
+    {
+      "req": 2,
+      "label": "Deployment 1 replica, ready and updated",
+      "cmd": "kubectl -n sodium get deploy secure-nginx -o jsonpath='{.spec.replicas} ready={.status.readyReplicas} updated={.status.updatedReplicas}'",
+      "expect": { "equals": "1 ready=1 updated=1" }
+    },
+    {
+      "req": 2,
+      "label": "the current Pod is Running and Ready",
+      "cmd": "kubectl -n sodium get pods -l app=secure-nginx -o json | yq '.items[] | select(.metadata.deletionTimestamp == null) | .status.phase, .status.containerStatuses[0].ready'",
+      "expect": { "lines": ["Running", "true"] }
+    },
+    {
+      "req": 3,
+      "label": "Service unchanged: port 80, targetPort http",
+      "cmd": "kubectl -n sodium get svc secure-nginx-svc -o jsonpath='{.spec.ports[0].port} {.spec.ports[0].targetPort}'",
+      "expect": { "equals": "80 http" }
+    },
+    {
+      "req": 3,
+      "label": "container keeps a port named http",
+      "cmd": "kubectl -n sodium get deploy secure-nginx -o jsonpath='{.spec.template.spec.containers[0].ports[?(@.name==\"http\")].name}'",
+      "expect": { "equals": "http" }
+    },
+    {
+      "req": 3,
+      "label": "one endpoint behind the Service",
+      "cmd": "kubectl -n sodium get endpointslices -l kubernetes.io/service-name=secure-nginx-svc -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{\"\\n\"}{end}' | grep -c .",
+      "expect": { "equals": "1" }
+    },
+    {
+      "req": 3,
+      "label": "HTTP 200 from secure-nginx-svc:80 inside the cluster",
+      "cmd": "kubectl -n sodium exec deploy/secure-nginx -- curl -s -m 5 -o /dev/null -w '%{http_code}' http://secure-nginx-svc:80 2>/dev/null",
+      "expect": { "matches": "^200(\\n|$)" }
+    },
+    {
+      "req": 4,
+      "label": "uid.txt equals id -u inside the container",
+      "cmd": "[ \"$(kubectl -n sodium exec deploy/secure-nginx -- id -u 2>/dev/null)\" = \"$(cat /opt/course/7/uid.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 4,
+      "label": "uid.txt is a non-zero number",
+      "cmd": "cat /opt/course/7/uid.txt",
+      "expect": { "matches": "^[1-9][0-9]*$" }
+    }
+  ],
   "method": "CreateContainerConfigError is the kubelet refusing to even start the container; k describe pod gives the exact sentence, here that the image would run as root while runAsNonRoot is set. The honest fix is an image built to run as a non-root user, not removing the guard. Such images listen on an unprivileged port, so the container port number must follow the image. Because the Service uses a named targetPort, it resolves http to whatever number the container port with that name carries: change the number inside the Pod template, keep the name, and the endpoints follow without touching the Service. Prove it with a curl from inside the cluster.",
   "solution": [
     {

@@ -71,6 +71,68 @@
     "live curl via lb: a board Pod name (may differ from hostname.txt, two replicas)",
     "live curl via nodeport: 200"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "board-lb: LoadBalancer, port 7000, targetPort 8080",
+      "cmd": "kubectl -n callisto get svc board-lb -o jsonpath='{.spec.type} {.spec.ports[0].port} {.spec.ports[0].targetPort}'",
+      "expect": { "equals": "LoadBalancer 7000 8080" }
+    },
+    {
+      "req": 1,
+      "label": "a nodePort was allocated (30000-32767)",
+      "cmd": "kubectl -n callisto get svc board-lb -o jsonpath='{.spec.ports[0].nodePort}'",
+      "expect": { "matches": "^3[0-2]\\d{3}$" }
+    },
+    {
+      "req": 1,
+      "label": "both board Pods are behind the Service",
+      "cmd": "kubectl -n callisto get endpointslices -l kubernetes.io/service-name=board-lb -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{\"\\n\"}{end}' | grep -c .",
+      "expect": { "matches": "^\\s*2$" }
+    },
+    {
+      "req": 1,
+      "label": "live: the load balancer address answers on 7000",
+      "cmd": "curl -s -m 5 -o /dev/null -w '%{http_code}' \"http://$(kubectl -n callisto get svc board-lb -o jsonpath='{.status.loadBalancer.ingress[0].ip}'):7000/hostname\"",
+      "expect": { "equals": "200" }
+    },
+    {
+      "req": 1,
+      "label": "Deployment board untouched",
+      "cmd": "kubectl -n callisto get deploy board -o jsonpath='gen={.metadata.generation}'",
+      "expect": { "equals": "gen=1" }
+    },
+    {
+      "req": 2,
+      "label": "an external address is assigned (not pending)",
+      "cmd": "kubectl -n callisto get svc board-lb -o jsonpath='{.status.loadBalancer.ingress[*].ip}'",
+      "expect": { "matches": "^\\d+\\.\\d+\\.\\d+\\.\\d+" }
+    },
+    {
+      "req": 2,
+      "label": "external-ip.txt equals the EXTERNAL-IP column",
+      "cmd": "[ \"$(cat /opt/course/12/external-ip.txt)\" = \"$(kubectl -n callisto get svc board-lb --no-headers | awk '{print $4}')\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 2,
+      "label": "external-ip.txt is not <pending>",
+      "cmd": "grep -q pending /opt/course/12/external-ip.txt && echo PENDING || echo ADDRESS",
+      "expect": { "equals": "ADDRESS" }
+    },
+    {
+      "req": 3,
+      "label": "hostname.txt is the name of a board Pod",
+      "cmd": "kubectl -n callisto get pods -l app=board -o jsonpath='{.items[*].metadata.name}' | tr ' ' '\\n' | grep -qx \"$(cat /opt/course/12/hostname.txt)\" && echo POD || echo NOPOD",
+      "expect": { "equals": "POD" }
+    },
+    {
+      "req": 3,
+      "label": "nodeport.txt equals the allocated nodePort",
+      "cmd": "[ \"$(cat /opt/course/12/nodeport.txt)\" = \"$(kubectl -n callisto get svc board-lb -o jsonpath='{.spec.ports[0].nodePort}')\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    }
+  ],
   "method": "A LoadBalancer Service is a NodePort Service plus a request to the platform for an external address, which is why it also gets a nodePort. On k3s the bundled ServiceLB answers the request by running a tiny svclb Pod that binds the port on the node, so EXTERNAL-IP becomes the node's own IP after a few seconds of <pending>. Because that address belongs to the node, curl runs on the node, the opposite of a ClusterIP name, which only resolves inside Pods.",
   "solution": [
     {

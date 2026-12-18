@@ -109,6 +109,56 @@
     "bound.txt: ckad-magpie-pv$",
     "capacity.txt: 500Mi$ (the PV's size, not the 300Mi requested)"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "PV capacity, access mode, reclaim policy, hostPath, label, no StorageClass",
+      "cmd": "kubectl get pv ckad-magpie-pv -o jsonpath='{.spec.capacity.storage} {.spec.accessModes} {.spec.persistentVolumeReclaimPolicy} {.spec.hostPath.path} sc={.spec.storageClassName} ckad={.metadata.labels.ckad}'",
+      "expect": { "equals": "500Mi [\"ReadWriteOnce\"] Retain /tmp/ckad/magpie sc= ckad=practice" }
+    },
+    {
+      "req": 2,
+      "label": "PVC Bound to ckad-magpie-pv with the right request and mode",
+      "cmd": "kubectl -n magpie get pvc magpie-data -o jsonpath='{.status.phase} {.spec.volumeName} {.spec.resources.requests.storage} {.spec.accessModes}'",
+      "expect": { "equals": "Bound ckad-magpie-pv 300Mi [\"ReadWriteOnce\"]" }
+    },
+    {
+      "req": 2,
+      "label": "no dynamically provisioned PV for magpie",
+      "cmd": "kubectl get pv -o jsonpath='{range .items[?(@.spec.claimRef.namespace==\"magpie\")]}{.metadata.name}{\"\\n\"}{end}'",
+      "expect": { "lines": ["ckad-magpie-pv"] }
+    },
+    {
+      "req": 3,
+      "label": "Pod Running with the image, claim and mount path",
+      "cmd": "kubectl -n magpie get pod magpie-writer -o jsonpath='{.status.phase} {.spec.containers[0].image} {.spec.volumes[*].persistentVolumeClaim.claimName} {.spec.containers[0].volumeMounts[*].mountPath}'",
+      "expect": { "equals": "Running busybox:1.36 magpie-data /data" }
+    },
+    {
+      "req": 3,
+      "label": "Pod runs the requested write command",
+      "cmd": "c=$(kubectl -n magpie get pod magpie-writer -o jsonpath='{.spec.containers[0].command[*]} {.spec.containers[0].args[*]}'); c=${c# }; c=${c% }; [ \"$c\" = 'sh -c echo magpie was here > /data/hello.txt; sleep 3600' ] && echo CMD-OK || echo CMD-DIFF",
+      "expect": { "equals": "CMD-OK" }
+    },
+    {
+      "req": 3,
+      "label": "hello.txt landed on the node through the hostPath",
+      "cmd": "cat /tmp/ckad/magpie/hello.txt",
+      "expect": { "lines": ["magpie was here"] }
+    },
+    {
+      "req": 4,
+      "label": "bound.txt holds the VOLUME column",
+      "cmd": "cat /opt/course/5/bound.txt",
+      "expect": { "lines": ["ckad-magpie-pv"] }
+    },
+    {
+      "req": 4,
+      "label": "capacity.txt holds the CAPACITY column (the PV size)",
+      "cmd": "cat /opt/course/5/capacity.txt",
+      "expect": { "lines": ["500Mi"] }
+    }
+  ],
   "method": "Static binding is a matching game: the control plane pairs a claim with a PV whose accessModes include the claim's, whose capacity is at least the request, and whose storageClassName is identical. On a cluster with a default StorageClass, a claim that omits storageClassName is silently given the default class and goes looking for dynamic storage instead, so the claim must say storageClassName: \"\" explicitly to match a class-less PV. There is no imperative command for PV or PVC; copy the manifests from the kubernetes.io persistent volumes page and adjust. Once bound, the claim reports the PV's capacity, not what it asked for.",
   "solution": [
     {

@@ -66,6 +66,56 @@
     "served page: <h1>osprey landing page</h1>",
     "owner: empty (still a bare Pod)"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "status.txt holds the STATUS as found",
+      "cmd": "cat /opt/course/3/status.txt",
+      "expect": { "lines": ["Init:0/1"] }
+    },
+    {
+      "req": 2,
+      "label": "Pod Running, 1/1 Ready, 0 restarts",
+      "cmd": "kubectl -n osprey get pod page-builder -o jsonpath='{.status.phase} {.status.containerStatuses[0].ready} {.status.containerStatuses[0].restartCount}'",
+      "expect": { "equals": "Running true 0" }
+    },
+    {
+      "req": 2,
+      "label": "init container render kept, same image, exited 0",
+      "cmd": "kubectl -n osprey get pod page-builder -o jsonpath='{.spec.initContainers[0].name} {.spec.initContainers[0].image} exit={.status.initContainerStatuses[0].state.terminated.exitCode}'",
+      "expect": { "equals": "render busybox:1.36 exit=0" }
+    },
+    {
+      "req": 2,
+      "label": "one init container and one main container, images unchanged",
+      "cmd": "kubectl -n osprey get pod page-builder -o jsonpath='{.spec.initContainers[*].name} / {.spec.containers[*].name}:{.spec.containers[*].image}'",
+      "expect": { "equals": "render / web:nginx:1.27-alpine" }
+    },
+    {
+      "req": 2,
+      "label": "still a bare Pod (no owner)",
+      "cmd": "kubectl -n osprey get pod page-builder -o jsonpath='owner={.metadata.ownerReferences}'",
+      "expect": { "equals": "owner=" }
+    },
+    {
+      "req": 3,
+      "label": "web serves the rendered page",
+      "cmd": "kubectl -n osprey exec page-builder -c web -- curl -s localhost 2>/dev/null",
+      "expect": { "equals": "<h1>osprey landing page</h1>" }
+    },
+    {
+      "req": 3,
+      "label": "render's /work and web's html dir use the same volume",
+      "cmd": "a=$(kubectl -n osprey get pod page-builder -o jsonpath='{.spec.initContainers[0].volumeMounts[?(@.mountPath==\"/work\")].name}'); b=$(kubectl -n osprey get pod page-builder -o jsonpath='{.spec.containers[0].volumeMounts[?(@.mountPath==\"/usr/share/nginx/html\")].name}'); [ -n \"$a\" ] && [ \"$a\" = \"$b\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 4,
+      "label": "Pod page-builder in osprey keeps label app=page-builder",
+      "cmd": "kubectl -n osprey get pod page-builder -o jsonpath='{.metadata.namespace}/{.metadata.name} app={.metadata.labels.app}'",
+      "expect": { "equals": "osprey/page-builder app=page-builder" }
+    }
+  ],
   "method": "Init:0/1 means the first init container has not finished, so look at that container first: its logs tell you whether it did its work and then hung. Then check the hand-off: a shared file only appears in the main container if both containers mount the same volume name, so compare the two volumeMounts side by side. Init containers and volumes are immutable on a live Pod, so dump the YAML, fix it, and recreate the Pod in one step with k replace --force.",
   "solution": [
     {

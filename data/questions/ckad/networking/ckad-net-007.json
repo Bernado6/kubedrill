@@ -69,6 +69,56 @@
     "api.txt: the same agnhost body as the live line, non-empty (a trailing $ is fine either way)",
     "web.txt: exactly 200, optionally followed by $, nothing else"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "Ingress shop: class traefik, only host shop.local, two paths",
+      "cmd": "kubectl -n uranus get ingress shop -o json | yq '.spec.ingressClassName, ([.spec.rules[].host] | unique | join(\",\")), ([.spec.rules[].http.paths[]] | length)'",
+      "expect": { "lines": ["traefik", "shop.local", "2"] }
+    },
+    {
+      "req": 1,
+      "label": "path / is Prefix to shop-web:80",
+      "cmd": "kubectl -n uranus get ingress shop -o json | yq '.spec.rules[].http.paths[] | select(.path == \"/\") | .pathType, .backend.service.name, .backend.service.port.number'",
+      "expect": { "lines": ["Prefix", "shop-web", "80"] }
+    },
+    {
+      "req": 1,
+      "label": "path /api is Prefix to shop-api:8080",
+      "cmd": "kubectl -n uranus get ingress shop -o json | yq '.spec.rules[].http.paths[] | select(.path == \"/api\") | .pathType, .backend.service.name, .backend.service.port.number'",
+      "expect": { "lines": ["Prefix", "shop-api", "8080"] }
+    },
+    {
+      "req": 1,
+      "label": "Services shop-web and shop-api untouched",
+      "cmd": "kubectl -n uranus get svc shop-web shop-api -o jsonpath='{range .items[*]}{.metadata.name}:{.spec.ports[0].port}/{.spec.ports[0].targetPort} {end}'",
+      "expect": { "equals": "shop-web:80/80 shop-api:8080/8080" }
+    },
+    {
+      "req": 1,
+      "label": "live: / on shop.local answers 200",
+      "cmd": "curl -s -m 5 -o /dev/null -w '%{http_code}' -H 'Host: shop.local' http://192.168.100.22/",
+      "expect": { "equals": "200" }
+    },
+    {
+      "req": 1,
+      "label": "live: /api/hostname on shop.local reaches agnhost (NOW: body)",
+      "cmd": "curl -s -m 5 -H 'Host: shop.local' http://192.168.100.22/api/hostname | grep -q 'NOW:' && echo AGNHOST || echo OTHER",
+      "expect": { "equals": "AGNHOST" }
+    },
+    {
+      "req": 2,
+      "label": "api.txt holds the agnhost response",
+      "cmd": "grep -q '^NOW:' /opt/course/7/api.txt && echo AGNHOST || echo OTHER",
+      "expect": { "equals": "AGNHOST" }
+    },
+    {
+      "req": 3,
+      "label": "web.txt is the bare status code 200",
+      "cmd": "cat /opt/course/7/web.txt",
+      "expect": { "equals": "200" }
+    }
+  ],
   "method": "An Ingress is a routing table: ingressClassName picks which controller programs it, the host picks the virtual host, and each path maps to a Service name and the Service port (not the targetPort). Build it with k create ingress, where a trailing * on a path means Prefix, then prove it from the node with curl plus a Host header because the host rule only matches requests that carry that header.",
   "solution": [
     {

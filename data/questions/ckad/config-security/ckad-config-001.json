@@ -137,6 +137,68 @@
     "mode.conf live: fast",
     "env.txt: blue$ then eu-west$ and nothing else"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "app-props has the three keys from the properties file",
+      "cmd": "kubectl -n neon get cm app-props -o jsonpath='{.data}'",
+      "expect": { "equals": "{\"color\":\"blue\",\"mode\":\"fast\",\"retries\":\"3\"}" }
+    },
+    {
+      "req": 1,
+      "label": "app-flags holds the two literals",
+      "cmd": "kubectl -n neon get cm app-flags -o jsonpath='{.data}'",
+      "expect": { "equals": "{\"LOG_LEVEL\":\"debug\",\"REGION\":\"eu-west\"}" }
+    },
+    {
+      "req": 2,
+      "label": "APP_COLOR comes from app-props key color via valueFrom",
+      "cmd": "kubectl -n neon get deploy web -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name==\"APP_COLOR\")].valueFrom.configMapKeyRef.name} {.spec.template.spec.containers[0].env[?(@.name==\"APP_COLOR\")].valueFrom.configMapKeyRef.key}'",
+      "expect": { "equals": "app-props color" }
+    },
+    {
+      "req": 2,
+      "label": "envFrom references app-flags with prefix FLAG_",
+      "cmd": "kubectl -n neon get deploy web -o jsonpath='{.spec.template.spec.containers[0].envFrom}'",
+      "expect": { "equals": "[{\"configMapRef\":{\"name\":\"app-flags\"},\"prefix\":\"FLAG_\"}]" }
+    },
+    {
+      "req": 2,
+      "label": "image and replica count unchanged, Pod ready",
+      "cmd": "kubectl -n neon get deploy web -o jsonpath='{.spec.replicas} {.spec.template.spec.containers[0].image} {.status.readyReplicas}'",
+      "expect": { "equals": "1 nginx:1.27-alpine 1" }
+    },
+    {
+      "req": 2,
+      "label": "live environment inside the Pod",
+      "cmd": "kubectl -n neon exec deploy/web -- printenv APP_COLOR FLAG_REGION FLAG_LOG_LEVEL 2>/dev/null",
+      "expect": { "lines": ["blue", "eu-west", "debug"] }
+    },
+    {
+      "req": 3,
+      "label": "configMap volume narrows app-props to key mode as mode.conf",
+      "cmd": "kubectl -n neon get deploy web -o json | yq '.spec.template.spec.volumes[] | select(.configMap.name == \"app-props\") | .configMap.items[] | .key + \" \" + .path'",
+      "expect": { "equals": "mode mode.conf" }
+    },
+    {
+      "req": 3,
+      "label": "volume mounted at /etc/app",
+      "cmd": "kubectl -n neon get deploy web -o jsonpath='{.spec.template.spec.containers[0].volumeMounts[*].mountPath}'",
+      "expect": { "equals": "/etc/app" }
+    },
+    {
+      "req": 3,
+      "label": "/etc/app in the Pod holds only mode.conf, containing fast",
+      "cmd": "kubectl -n neon exec deploy/web -- sh -c 'ls /etc/app; cat /etc/app/mode.conf' 2>/dev/null",
+      "expect": { "lines": ["mode.conf", "fast"] }
+    },
+    {
+      "req": 4,
+      "label": "env.txt is exactly blue then eu-west",
+      "cmd": "cat /opt/course/1/env.txt",
+      "expect": { "lines": ["blue", "eu-west"] }
+    }
+  ],
   "method": "Decide first how each ConfigMap must look inside the cluster, because the create flag chooses the key shape: --from-env-file splits key=value lines into keys, --from-file makes one key named after the file. Then decide per value how it reaches the container: env name equals the key (envFrom, optionally with a prefix), env name differs from the key (env with valueFrom), or a file (a configMap volume, narrowed with items so only chosen keys appear, each under its own path). envFrom is a one-liner with k set env; the valueFrom block and the volume both need the template, so k edit once, add both, and let one rollout replace the Pod. Only then exec into the new Pod and capture the output.",
   "solution": [
     {

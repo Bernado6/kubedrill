@@ -65,6 +65,62 @@
     "count.txt: 2$ and nothing else",
     "untouched: generation=1"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "Service gateway is ClusterIP with exactly two ports",
+      "cmd": "kubectl -n titan get svc gateway -o json | yq '.spec.type, (.spec.ports | length)'",
+      "expect": { "lines": ["ClusterIP", "2"] }
+    },
+    {
+      "req": 1,
+      "label": "port web: 80 to container port name http, TCP",
+      "cmd": "kubectl -n titan get svc gateway -o json | yq '.spec.ports[] | select(.name == \"web\") | .port, .targetPort, .protocol'",
+      "expect": { "lines": ["80", "http", "TCP"] }
+    },
+    {
+      "req": 1,
+      "label": "port admin: 9090 to container port name admin, TCP",
+      "cmd": "kubectl -n titan get svc gateway -o json | yq '.spec.ports[] | select(.name == \"admin\") | .port, .targetPort, .protocol'",
+      "expect": { "lines": ["9090", "admin", "TCP"] }
+    },
+    {
+      "req": 1,
+      "label": "EndpointSlice resolved both named ports to container ports",
+      "cmd": "kubectl -n titan get endpointslices -l kubernetes.io/service-name=gateway -o json | yq '[.items[].ports[] | .name + \":\" + (.port | tostring)] | sort | unique | join(\" \")'",
+      "expect": { "equals": "admin:80 web:8080" }
+    },
+    {
+      "req": 1,
+      "label": "both gateway Pods are behind the Service",
+      "cmd": "kubectl -n titan get endpointslices -l kubernetes.io/service-name=gateway -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{\"\\n\"}{end}' | grep -c .",
+      "expect": { "matches": "^\\s*2$" }
+    },
+    {
+      "req": 1,
+      "label": "Deployment gateway untouched",
+      "cmd": "kubectl -n titan get deploy gateway -o jsonpath='gen={.metadata.generation}'",
+      "expect": { "equals": "gen=1" }
+    },
+    {
+      "req": 2,
+      "label": "ports.txt equals the given command's live output",
+      "cmd": "[ \"$(kubectl -n titan get svc gateway -o jsonpath='{range .spec.ports[*]}{.name}:{.port}->{.targetPort}{\"\\n\"}{end}')\" = \"$(cat /opt/course/10/ports.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 2,
+      "label": "ports.txt has two mapping lines",
+      "cmd": "grep -c -- '->' /opt/course/10/ports.txt",
+      "expect": { "matches": "^\\s*2$" }
+    },
+    {
+      "req": 3,
+      "label": "count.txt is 2",
+      "cmd": "cat /opt/course/10/count.txt",
+      "expect": { "matches": "^\\s*2$" }
+    }
+  ],
   "method": "A Service with more than one port must name every port, and a targetPort can be a number or the name of a containerPort in the Pod spec, never a Service port name. Read the container port names from the Deployment first, generate the Service with k create svc clusterip, rename the ports and point the targetPorts at those names, then check the EndpointSlice: it shows the resolved container port numbers next to the Pod addresses, which proves the names matched. When a task hands you the exact command whose output goes in a file, run it unchanged in the right namespace and redirect it; never retype what it prints.",
   "solution": [
     {

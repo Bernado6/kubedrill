@@ -74,6 +74,56 @@
     "sidecar logs: three lines like 14:02:11 request ok",
     "ready.txt: 2/2$"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "Deployment with 1 replica ready and api as the only regular container",
+      "cmd": "kubectl -n kestrel get deploy audit-api -o jsonpath='{.spec.replicas} {.status.readyReplicas} {range .spec.template.spec.containers[*]}{.name}:{.image} {end}'",
+      "expect": { "equals": "1 1 api:busybox:1.36" }
+    },
+    {
+      "req": 1,
+      "label": "api runs the audit.log write loop",
+      "cmd": "c=$(kubectl -n kestrel get deploy audit-api -o jsonpath='{.spec.template.spec.containers[0].command[*]} {.spec.template.spec.containers[0].args[*]}'); c=${c# }; c=${c% }; [ \"$c\" = 'sh -c while true; do echo \"$(date +%T) request ok\" >> /var/log/app/audit.log; sleep 2; done' ] && echo CMD-OK || echo CMD-DIFF",
+      "expect": { "equals": "CMD-OK" }
+    },
+    {
+      "req": 2,
+      "label": "log-shipper is an initContainer with restartPolicy Always running tail -F",
+      "cmd": "kubectl -n kestrel get deploy audit-api -o jsonpath='{range .spec.template.spec.initContainers[*]}{.name} {.restartPolicy} {.image} {.command}{.args}{end}'",
+      "expect": { "equals": "log-shipper Always busybox:1.36 [\"tail\",\"-F\",\"/var/log/app/audit.log\"]" }
+    },
+    {
+      "req": 3,
+      "label": "app-logs is a memory-backed emptyDir with a 32Mi limit",
+      "cmd": "kubectl -n kestrel get deploy audit-api -o jsonpath='{range .spec.template.spec.volumes[*]}{.name} {.emptyDir}{end}'",
+      "expect": { "equals": "app-logs {\"medium\":\"Memory\",\"sizeLimit\":\"32Mi\"}" }
+    },
+    {
+      "req": 3,
+      "label": "both containers mount app-logs at /var/log/app",
+      "cmd": "kubectl -n kestrel get deploy audit-api -o jsonpath='{.spec.template.spec.containers[0].volumeMounts[?(@.name==\"app-logs\")].mountPath} {.spec.template.spec.initContainers[0].volumeMounts[?(@.name==\"app-logs\")].mountPath}'",
+      "expect": { "equals": "/var/log/app /var/log/app" }
+    },
+    {
+      "req": 4,
+      "label": "sidecar logs show the request ok lines",
+      "cmd": "kubectl -n kestrel logs deploy/audit-api -c log-shipper --tail=3 2>/dev/null | grep -q 'request ok' && echo LOGS-OK || echo NO-LOGS",
+      "expect": { "equals": "LOGS-OK" }
+    },
+    {
+      "req": 5,
+      "label": "Pod shows 2/2 Running",
+      "cmd": "kubectl -n kestrel get pods -l app=audit-api --no-headers 2>/dev/null | awk '{print $2, $3}'",
+      "expect": { "equals": "2/2 Running" }
+    },
+    {
+      "req": 5,
+      "label": "ready.txt holds the READY column",
+      "cmd": "cat /opt/course/4/ready.txt",
+      "expect": { "lines": ["2/2"] }
+    }
+  ],
   "method": "A native sidecar is an init container with restartPolicy: Always: it starts in init order, is not waited on to exit, and lives and dies with the Pod, which is what you want for log shippers. Generate the Deployment skeleton with --dry-run, then add the initContainers block and the shared volume by hand. The sharing rule is one volume name mounted in both containers; the emptyDir options medium and sizeLimit go on the volume, not on the mounts. Because the sidecar counts as a running container, the Pod shows 2/2 Ready, not 1/1.",
   "solution": [
     {

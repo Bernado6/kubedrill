@@ -69,6 +69,56 @@
     "logs: node inventory quantum",
     "write attempt: 'Read-only file system' and then 'write refused'"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "kind.txt names the API kind",
+      "cmd": "cat /opt/course/8/kind.txt",
+      "expect": { "lines": ["DaemonSet"] }
+    },
+    {
+      "req": 2,
+      "label": "DaemonSet node-sweeper: image and Pod label",
+      "cmd": "kubectl -n wren get ds node-sweeper -o jsonpath='{.spec.template.spec.containers[0].image} app={.spec.template.metadata.labels.app}'",
+      "expect": { "equals": "busybox:1.36 app=node-sweeper" }
+    },
+    {
+      "req": 2,
+      "label": "container runs the inventory loop",
+      "cmd": "c=$(kubectl -n wren get ds node-sweeper -o jsonpath='{.spec.template.spec.containers[0].command[*]} {.spec.template.spec.containers[0].args[*]}'); c=${c# }; c=${c% }; [ \"$c\" = 'sh -c while true; do cat /host/wren/inventory.txt; sleep 30; done' ] && echo CMD-OK || echo CMD-DIFF",
+      "expect": { "equals": "CMD-OK" }
+    },
+    {
+      "req": 2,
+      "label": "no Deployment or StatefulSet in wren",
+      "cmd": "kubectl -n wren get deploy,sts --no-headers 2>/dev/null | grep -q . && echo OTHER-KIND-FOUND || echo ONLY-DAEMONSET",
+      "expect": { "equals": "ONLY-DAEMONSET" }
+    },
+    {
+      "req": 3,
+      "label": "hostPath volume inventory mounted read-only at /host/wren",
+      "cmd": "kubectl -n wren get ds node-sweeper -o jsonpath='{.spec.template.spec.volumes[?(@.name==\"inventory\")].hostPath.path} {.spec.template.spec.containers[0].volumeMounts[?(@.name==\"inventory\")].mountPath} ro={.spec.template.spec.containers[0].volumeMounts[?(@.name==\"inventory\")].readOnly}'",
+      "expect": { "equals": "/tmp/ckad/wren /host/wren ro=true" }
+    },
+    {
+      "req": 3,
+      "label": "a write inside the container is refused",
+      "cmd": "kubectl -n wren exec ds/node-sweeper -- sh -c 'touch /host/wren/probe 2>/dev/null && echo WRITABLE || echo READ-ONLY' 2>/dev/null",
+      "expect": { "equals": "READ-ONLY" }
+    },
+    {
+      "req": 4,
+      "label": "1 desired, 1 ready",
+      "cmd": "kubectl -n wren get ds node-sweeper -o jsonpath='{.status.desiredNumberScheduled} {.status.numberReady}'",
+      "expect": { "equals": "1 1" }
+    },
+    {
+      "req": 4,
+      "label": "logs show the node inventory line",
+      "cmd": "kubectl -n wren logs ds/node-sweeper --tail=5 2>/dev/null | grep -q 'node inventory' && echo LOG-OK || echo NO-LOG",
+      "expect": { "equals": "LOG-OK" }
+    }
+  ],
   "method": "Match the need to the controller: one Pod per node that follows the node set is a DaemonSet (a Deployment counts replicas, not nodes; a StatefulSet gives identity and storage). kubectl has no create daemonset, so generate a Deployment with --dry-run, change the kind, and delete the fields a DaemonSet does not have (replicas, strategy). hostPath is a volume type; read-only is a property of the volumeMount, not of the volume.",
   "solution": [
     {

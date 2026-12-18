@@ -64,6 +64,56 @@
     "exitcode.txt: 3$",
     "live exit code: 3, matching exitcode.txt"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "errors.txt is not empty",
+      "cmd": "[ -s /opt/course/3/errors.txt ] && echo HAS-LINES || echo EMPTY",
+      "expect": { "equals": "HAS-LINES" }
+    },
+    {
+      "req": 1,
+      "label": "errors.txt holds level=ERROR lines only",
+      "cmd": "grep -vq 'level=ERROR' /opt/course/3/errors.txt && echo EXTRA-LINES || echo ONLY-ERROR",
+      "expect": { "equals": "ONLY-ERROR" }
+    },
+    {
+      "req": 1,
+      "label": "first line is the first error logged (req=7), unmodified",
+      "cmd": "head -1 /opt/course/3/errors.txt",
+      "expect": { "equals": "level=ERROR code=E42 req=7" }
+    },
+    {
+      "req": 1,
+      "label": "lines are in original order (req climbs by 7)",
+      "cmd": "awk -F'req=' 'NR>1 && $2!=prev+7 {bad=1} {prev=$2} END {print (bad ? \"ORDER BROKEN\" : \"order ok\")}' /opt/course/3/errors.txt",
+      "expect": { "equals": "order ok" }
+    },
+    {
+      "req": 2,
+      "label": "fatal.txt is exactly the FATAL line of the previous instance",
+      "cmd": "cat /opt/course/3/fatal.txt",
+      "expect": { "equals": "FATAL: migration 0042_add_index failed: relation orders does not exist" }
+    },
+    {
+      "req": 3,
+      "label": "exitcode.txt is the bare exit code",
+      "cmd": "cat /opt/course/3/exitcode.txt",
+      "expect": { "equals": "3" }
+    },
+    {
+      "req": 3,
+      "label": "exitcode.txt equals the live lastState exit code",
+      "cmd": "[ \"$(kubectl -n kilimanjaro get pod importer -o jsonpath='{.status.containerStatuses[0].lastState.terminated.exitCode}' 2>/dev/null)\" = \"$(cat /opt/course/3/exitcode.txt)\" ] && echo SAME || echo DIFFERENT",
+      "expect": { "equals": "SAME" }
+    },
+    {
+      "req": 3,
+      "label": "neither Pod was deleted or restarted (shipping 0 0, importer 1)",
+      "cmd": "kubectl -n kilimanjaro get pods shipping importer -o jsonpath='{range .items[*]}{.metadata.name} {.status.containerStatuses[*].restartCount}{\"\\n\"}{end}' 2>/dev/null",
+      "expect": { "lines": ["shipping 0 0", "importer 1"] }
+    }
+  ],
   "method": "Logs belong to a container, not a Pod: name the container with -c whenever the Pod has more than one, or you may silently get the default container. The current instance of a restarted container knows nothing about the crash; --previous reads the terminated instance. The exit code of that instance is in describe (Last State) or in status.containerStatuses[].lastState.terminated.exitCode.",
   "solution": [
     {

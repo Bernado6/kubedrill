@@ -131,6 +131,56 @@
     "token.txt: tok-7f3a9 with no $ after it; token.txt bytes: 9",
     "pass.txt: S3cure! with no $ after it; pass.txt bytes: 7 (the Secret value has no newline, so cat adds none)"
   ],
+  "grading": [
+    {
+      "req": 1,
+      "label": "db-creds is Opaque with username app and password S3cure!, no newline",
+      "cmd": "kubectl -n argon get secret db-creds -o jsonpath='{.type} {.data.username} {.data.password}'",
+      "expect": { "equals": "Opaque YXBw UzNjdXJlIQ==" }
+    },
+    {
+      "req": 2,
+      "label": "secret volume narrows db-creds to key password as db.pass",
+      "cmd": "kubectl -n argon get deploy worker -o json | yq '.spec.template.spec.volumes[] | select(.secret.secretName == \"db-creds\") | .secret.items[] | .key + \" \" + .path'",
+      "expect": { "equals": "password db.pass" }
+    },
+    {
+      "req": 2,
+      "label": "volume mounted at /etc/creds",
+      "cmd": "kubectl -n argon get deploy worker -o jsonpath='{.spec.template.spec.containers[0].volumeMounts[*].mountPath}'",
+      "expect": { "equals": "/etc/creds" }
+    },
+    {
+      "req": 2,
+      "label": "DB_USER comes from db-creds key username via secretKeyRef",
+      "cmd": "kubectl -n argon get deploy worker -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name==\"DB_USER\")].valueFrom.secretKeyRef.name} {.spec.template.spec.containers[0].env[?(@.name==\"DB_USER\")].valueFrom.secretKeyRef.key}'",
+      "expect": { "equals": "db-creds username" }
+    },
+    {
+      "req": 2,
+      "label": "image, sleep command and replica kept, Pod ready",
+      "cmd": "kubectl -n argon get deploy worker -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].command}{.spec.template.spec.containers[0].args} {.status.readyReplicas}'",
+      "expect": { "equals": "busybox:1.36 [\"sleep\",\"86400\"] 1" }
+    },
+    {
+      "req": 2,
+      "label": "/etc/creds holds only db.pass with S3cure!, DB_USER is app",
+      "cmd": "kubectl -n argon exec deploy/worker -- sh -c 'ls /etc/creds; cat /etc/creds/db.pass; echo; printenv DB_USER' 2>/dev/null",
+      "expect": { "lines": ["db.pass", "S3cure!", "app"] }
+    },
+    {
+      "req": 3,
+      "label": "token.txt is tok-7f3a9 in exactly 9 bytes",
+      "cmd": "cat /opt/course/2/token.txt; echo; wc -c < /opt/course/2/token.txt | tr -d ' '",
+      "expect": { "lines": ["tok-7f3a9", "9"] }
+    },
+    {
+      "req": 4,
+      "label": "pass.txt holds S3cure! (7 bytes, a trailing newline tolerated)",
+      "cmd": "cat /opt/course/2/pass.txt; echo; wc -c < /opt/course/2/pass.txt | tr -d ' '",
+      "expect": { "matches": "^S3cure!\\n[78]$" }
+    }
+  ],
   "method": "Build the Secret you own with --from-literal, which stores the value byte for byte with no newline; quote a value with ! in single quotes so the interactive shell does not expand it. Read the Secret you did not create before touching anything: k get secret <name> -o yaml shows the real key names, and decoding a value shows whether a newline was baked in when it was created from a shell. A Secret volume mounts every key as a file unless items narrows it to chosen keys, each with its own path (file name); a single key for the environment uses env with valueFrom.secretKeyRef. Both live in the Pod template, so do them in one k edit and wait for the rollout before you exec. For the answer files, base64 -d returns exactly the stored bytes, including any newline, so strip it with tr -d '\\n' and prove the shape with cat -A and wc -c.",
   "solution": [
     {
