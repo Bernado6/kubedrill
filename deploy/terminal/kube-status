@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Printed in tmux's status line every two seconds: the context and namespace
+# kubectl will actually use right now. Reads ~/.kube/config only; no API call.
+ctx=$(kubectl config current-context 2>/dev/null || echo none)
+ns=$(kubectl config view --minify -o jsonpath='{..namespace}' 2>/dev/null)
+printf '%s / %s' "$ctx" "${ns:-default}"

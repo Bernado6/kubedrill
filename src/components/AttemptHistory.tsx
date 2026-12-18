@@ -3,6 +3,7 @@ import type { Question } from "../schema";
 import { attemptsFor, deleteAttempt, isFullMarks, type StoredAttempt } from "../lib/attempts";
 import { copyText, drillLogLineFor } from "../lib/export";
 import { fmtMinutes } from "../lib/format";
+import { KIND_INFO, mistakesOf } from "../lib/mistakes";
 
 interface Props {
   question: Question;
@@ -11,6 +12,7 @@ interface Props {
 
 export function AttemptHistory({ question, stored }: Props) {
   const list = attemptsFor(question.id, stored);
+  const trapByKey = new Map(mistakesOf(question).map((t) => [t.key, t]));
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -56,7 +58,21 @@ export function AttemptHistory({ question, stored }: Props) {
                 <td className={`mono num ${pass ? "ok" : a.scorePercent === 0 ? "bad" : "warn"}`}>
                   {a.scorePercent}/{a.outOf}%
                 </td>
-                <td className="notes">{a.notes}</td>
+                <td className="notes">
+                  {a.notes}
+                  {a.mistakes.length > 0 && (
+                    <div className="tags">
+                      {a.mistakes.map((k) => {
+                        const t = trapByKey.get(k);
+                        return (
+                          <span key={k} className="kind-tag" title={t?.text ?? k}>
+                            {t ? KIND_INFO[t.kind].label : k}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </td>
                 <td className="actions">
                   <button
                     type="button"

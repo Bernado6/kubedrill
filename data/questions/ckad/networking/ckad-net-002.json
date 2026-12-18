@@ -76,11 +76,101 @@
     "'Number only' means jsonpath to the field; 'exactly as shown' means --no-headers | awk on the column."
   ],
   "commonMistakes": [
-    "Creating the Service in default because the namespace was never set.",
-    "Running expose without $do, then fighting to add nodePort to a live object; k edit svc works, delete and recreate wastes time.",
-    "Swapping --port and --target-port (Service port 80, targetPort 8080) so endpoints exist but curl fails.",
-    "Writing the whole kubectl line or the PORT(S) column to nodeport.txt instead of the number alone.",
-    "Choosing a node port outside 30000-32767, which the API server rejects.",
-    "Typing export do= \"...\" with a space, so $do is empty and expose creates the Service immediately."
+    {
+      "id": "namespace-unset",
+      "kind": "namespace",
+      "text": "Creating the Service in default because the namespace was never set.",
+      "fix": "k config set-context --current --namespace=venus, then k get deploy: an empty list means you are in the wrong place."
+    },
+    {
+      "id": "expose-wrong-name",
+      "kind": "flags",
+      "text": "k expose deployment api-np: giving expose the Service name instead of the Deployment name. expose takes the Deployment, --name sets the Service.",
+      "fix": "k expose deploy api --name api-np --port 8080 --target-port 80 --type NodePort"
+    },
+    {
+      "id": "expose-without-do",
+      "kind": "stale-yaml",
+      "text": "Running expose without $do, then fighting to add nodePort to a live object; k edit svc works, delete and recreate wastes time.",
+      "fix": "expose … $do > svc.yaml, add nodePort in vim, apply. Or expose live and k edit once."
+    },
+    {
+      "id": "preview-then-rerun",
+      "kind": "pace",
+      "text": "Running expose with $do to look at the YAML, then running expose again without it, then k edit: three commands where the preview was never used.",
+      "fix": "Either skip the preview, or send it to a file and edit that file once."
+    },
+    {
+      "id": "port-swap",
+      "kind": "concept",
+      "text": "Swapping --port and --target-port (Service port 80, targetPort 8080) so endpoints exist but curl fails.",
+      "fix": "--port is what clients call, --target-port is what the container listens on. PORT(S) 8080:30080/TCP confirms Service port and node port."
+    },
+    {
+      "id": "clusterip-as-node-ip",
+      "kind": "wrong-place",
+      "text": "Taking the CLUSTER-IP column of k get svc as the node IP, so node-ip.txt holds a 10.43.x address and every curl to it hangs: a ClusterIP answers only inside the cluster.",
+      "fix": "The node IP is column 6 of k get nodes -o wide. On this homelab 10.43 is a Service, 10.42 is a Pod, 192.168 is the node."
+    },
+    {
+      "id": "empty-response-file",
+      "kind": "wrong-place",
+      "text": "Redirecting a hanging curl into response.html and pressing Ctrl-C: the shell created the file empty before curl gave up, and the grader found 0 bytes.",
+      "fix": "curl -s http://$(cat node-ip.txt):30080 > response.html && head -3 response.html. A silent head means an empty file."
+    },
+    {
+      "id": "whole-line-in-file",
+      "kind": "output-shape",
+      "text": "Writing the whole kubectl line or the PORT(S) column to nodeport.txt instead of the number alone.",
+      "fix": "k get svc api-np -o jsonpath='{.spec.ports[0].nodePort}{\"\\n\"}' > nodeport.txt"
+    },
+    {
+      "id": "yaml-and-jsonpath",
+      "kind": "flags",
+      "text": "k get svc api-np -o yaml jsonpath='…': -o takes one format, so kubectl read jsonpath=… as a second resource name, printed the YAML as a List and then said NotFound.",
+      "fix": "-o jsonpath='{…}', with single quotes round the braces and nothing else after -o."
+    },
+    {
+      "id": "yq-array-path",
+      "kind": "output-shape",
+      "text": "yq .spec.ports.nodePort fails because ports is a list; three tries to find .spec.ports[0].nodePort.",
+      "fix": "Lists need an index: .spec.ports[0].nodePort. jsonpath is the exam tool for one field anyway."
+    },
+    {
+      "id": "awk-unquoted",
+      "kind": "shell",
+      "text": "awk {print $6} without single quotes: bash eats the braces and $6 before awk sees them, and awk reports an unexpected newline.",
+      "fix": "awk '{print $6}'. The quote goes on before the content, every time."
+    },
+    {
+      "id": "port-range",
+      "kind": "concept",
+      "text": "Choosing a node port outside 30000-32767, which the API server rejects.",
+      "fix": "Node ports live in 30000-32767; the task says 30080, use exactly that."
+    },
+    {
+      "id": "export-space",
+      "kind": "shell",
+      "text": "Typing export do= \"...\" with a space, so $do is empty and expose creates the Service immediately.",
+      "fix": "export do=\"--dry-run=client -o yaml\" with no space either side of the equals sign, then echo $do."
+    },
+    {
+      "id": "port-inside-substitution",
+      "kind": "shell",
+      "text": "curl http://$(cat node-ip.txt:30080): the port typed inside the $( ), so cat looks for a file called node-ip.txt:30080 and curl gets an empty host.",
+      "fix": "Close the substitution before the port: http://$(cat /opt/course/2/node-ip.txt):30080"
+    },
+    {
+      "id": "no-headers-second-try",
+      "kind": "output-shape",
+      "text": "The awk pipe run once without --no-headers, printing the INTERNAL-IP title row, then again with it: two commands for one line.",
+      "fix": "k get nodes -o wide --no-headers | awk '{print $6}' as one phrase, every time a column is asked for."
+    }
+  ],
+  "docs": [
+    {
+      "title": "Service › type NodePort",
+      "url": "https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport"
+    }
   ]
 }

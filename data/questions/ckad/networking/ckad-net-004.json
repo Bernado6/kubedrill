@@ -49,19 +49,71 @@
     }
   ],
   "names": [
-    { "label": "Context", "value": "k8s-net", "kind": "value" },
-    { "label": "Namespace", "value": "mars", "kind": "resource" },
-    { "label": "Client Pod", "value": "worker", "kind": "resource" },
-    { "label": "Allowed Service", "value": "api", "kind": "resource" },
-    { "label": "Denied Service", "value": "metrics", "kind": "resource" },
-    { "label": "Policy", "value": "worker-egress", "kind": "resource" },
-    { "label": "Policy Pod label", "value": "app=worker", "kind": "value" },
-    { "label": "Allowed target label", "value": "app=api", "kind": "value" },
-    { "label": "DNS Pod label", "value": "k8s-app=kube-dns", "kind": "value" },
-    { "label": "DNS Namespace label", "value": "kubernetes.io/metadata.name: kube-system", "kind": "value" },
-    { "label": "API Pod port", "value": "8080", "kind": "value" },
-    { "label": "DNS port", "value": "53", "kind": "value" },
-    { "label": "File", "value": "/opt/course/4/result.txt", "kind": "path" }
+    {
+      "label": "Context",
+      "value": "k8s-net",
+      "kind": "value"
+    },
+    {
+      "label": "Namespace",
+      "value": "mars",
+      "kind": "resource"
+    },
+    {
+      "label": "Client Pod",
+      "value": "worker",
+      "kind": "resource"
+    },
+    {
+      "label": "Allowed Service",
+      "value": "api",
+      "kind": "resource"
+    },
+    {
+      "label": "Denied Service",
+      "value": "metrics",
+      "kind": "resource"
+    },
+    {
+      "label": "Policy",
+      "value": "worker-egress",
+      "kind": "resource"
+    },
+    {
+      "label": "Policy Pod label",
+      "value": "app=worker",
+      "kind": "value"
+    },
+    {
+      "label": "Allowed target label",
+      "value": "app=api",
+      "kind": "value"
+    },
+    {
+      "label": "DNS Pod label",
+      "value": "k8s-app=kube-dns",
+      "kind": "value"
+    },
+    {
+      "label": "DNS Namespace label",
+      "value": "kubernetes.io/metadata.name: kube-system",
+      "kind": "value"
+    },
+    {
+      "label": "API Pod port",
+      "value": "8080",
+      "kind": "value"
+    },
+    {
+      "label": "DNS port",
+      "value": "53",
+      "kind": "value"
+    },
+    {
+      "label": "File",
+      "value": "/opt/course/4/result.txt",
+      "kind": "path"
+    }
   ],
   "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- policy selector and types\"; kubectl -n mars get netpol worker-egress -o jsonpath='{.spec.podSelector.matchLabels} {.spec.policyTypes}{\"\\n\"}'\necho \"--- egress rules (one per line: to | ports)\"; kubectl -n mars get netpol worker-egress -o jsonpath='{range .spec.egress[*]}{.to}{\" | \"}{.ports}{\"\\n\"}{end}'\necho \"--- ingress rules (must be empty)\"; kubectl -n mars get netpol worker-egress -o jsonpath='{.spec.ingress}{\"\\n\"}'\necho \"--- all policies in mars\"; kubectl -n mars get netpol --no-headers\necho \"--- dns live\"; kubectl -n mars exec worker -- nslookup api.mars.svc.cluster.local >/dev/null 2>&1 && echo RESOLVED || echo NO-DNS\necho \"--- api live\"; kubectl -n mars exec worker -- wget -qO- -T 3 http://api/hostname >/dev/null 2>&1 && echo REACHED || echo BLOCKED\necho \"--- metrics live\"; kubectl -n mars exec worker -- wget -qO- -T 3 http://metrics/hostname >/dev/null 2>&1 && echo REACHED || echo BLOCKED\necho \"--- labels untouched\"; kubectl -n mars get pods -L app --no-headers\necho \"--- result.txt\"; cat -A /opt/course/4/result.txt",
   "passCriteria": [
@@ -87,7 +139,17 @@
     },
     {
       "cmd": "vim /opt/course/4/netpol.yaml",
-      "explain": "Start from the kubernetes.io NetworkPolicy example and keep only the egress part:\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: worker-egress\n  namespace: mars\nspec:\n  podSelector:\n    matchLabels:\n      app: worker\n  policyTypes:\n  - Egress\n  egress:\n  - to:\n    - podSelector:\n        matchLabels:\n          app: api\n    ports:\n    - protocol: TCP\n      port: 8080\n  - to:\n    - namespaceSelector:\n        matchLabels:\n          kubernetes.io/metadata.name: kube-system\n      podSelector:\n        matchLabels:\n          k8s-app: kube-dns\n    ports:\n    - protocol: UDP\n      port: 53\n    - protocol: TCP\n      port: 53\npolicyTypes must say Egress, or the policy only isolates ingress and changes nothing. In the DNS rule the namespaceSelector and podSelector sit in one list item (one dash), which means kube-dns Pods in kube-system. UDP must be spelled out because the protocol defaults to TCP."
+      "explain": "Start from the kubernetes.io NetworkPolicy example and keep only the egress part:\n```yaml /opt/course/4/netpol.yaml\napiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata:\n  name: worker-egress\n  namespace: mars\nspec:\n  podSelector:\n    matchLabels:\n      app: worker\n  policyTypes:\n  - Egress\n  egress:\n  - to:\n    - podSelector:\n        matchLabels:\n          app: api\n    ports:\n    - protocol: TCP\n      port: 8080\n  - to:\n    - namespaceSelector:\n        matchLabels:\n          kubernetes.io/metadata.name: kube-system\n      podSelector:\n        matchLabels:\n          k8s-app: kube-dns\n    ports:\n    - protocol: UDP\n      port: 53\n    - protocol: TCP\n      port: 53\n```\npolicyTypes must say Egress, or the policy only isolates ingress and changes nothing. In the DNS rule the namespaceSelector and podSelector sit in one list item (one dash), which means kube-dns Pods in kube-system. UDP must be spelled out because the protocol defaults to TCP.",
+      "docs": [
+        {
+          "title": "Default deny all egress traffic",
+          "url": "https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-deny-all-egress-traffic"
+        },
+        {
+          "title": "Behavior of to and from selectors",
+          "url": "https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors"
+        }
+      ]
     },
     {
       "cmd": "k apply -f /opt/course/4/netpol.yaml\nk describe netpol worker-egress",
@@ -111,12 +173,53 @@
     "Prove with a positive and a negative test from inside the selected Pod; a failing positive test with no DNS rule is a DNS problem, not a routing one."
   ],
   "commonMistakes": [
-    "Omitting policyTypes: [Egress], so the policy is treated as an ingress policy and metrics stays reachable.",
-    "Forgetting the DNS rule: both wget calls fail with 'bad address' and the candidate rewrites the api rule instead of adding DNS.",
-    "Writing namespaceSelector and podSelector as two to items, which allows all of kube-system plus any kube-dns-labelled Pod in any namespace.",
-    "Using port 80 in the api rule because that is what the Service shows.",
-    "Listing only UDP 53 (or only TCP) for DNS; the task asks for both.",
-    "Creating the policy in default because the namespace was never set, then testing and seeing no change.",
-    "Running wget on the node, which is not selected by the policy, and recording a wrong REACHED for metrics."
+    {
+      "id": "no-policytypes-egress",
+      "kind": "concept",
+      "text": "Omitting policyTypes: [Egress], so the policy is treated as an ingress policy and metrics stays reachable.",
+      "fix": "policyTypes names the direction being isolated. Egress list without Egress in policyTypes is ignored."
+    },
+    {
+      "id": "dns-rule-missing",
+      "kind": "concept",
+      "text": "Forgetting the DNS rule: name lookups are egress too, so both wget calls fail with 'bad address' and api is BLOCKED even though its rule is right.",
+      "fix": "Every egress policy has three parts: policyTypes Egress, the allowed destinations, and kube-dns on UDP and TCP 53. Type the DNS block the moment you type Egress."
+    },
+    {
+      "id": "both-blocked-misread",
+      "kind": "one-side",
+      "text": "Reading metrics BLOCKED as success while api is BLOCKED too: when the positive and the negative test both fail, nothing is resolving.",
+      "fix": "k exec worker -- nslookup api first. NO-DNS means fix DNS, not the api rule. Prove the api rule by IP: wget http://<api-pod-ip>:8080/hostname."
+    },
+    {
+      "id": "and-written-as-or",
+      "kind": "concept",
+      "text": "Writing namespaceSelector and podSelector as two to items, which allows all of kube-system plus any kube-dns-labelled Pod in any namespace.",
+      "fix": "One dash, podSelector aligned under namespaceSelector: both must match. Two dashes: either may match."
+    },
+    {
+      "id": "service-port-in-rule",
+      "kind": "concept",
+      "text": "Using port 80 in the api rule because that is what the Service shows.",
+      "fix": "Policies see Pod IPs after the Service DNAT, so the port is the containerPort: 8080."
+    },
+    {
+      "id": "udp-only",
+      "kind": "concept",
+      "text": "Listing only UDP 53 (or only TCP) for DNS; the task asks for both, and protocol defaults to TCP when omitted.",
+      "fix": "Two port entries under the DNS rule: protocol UDP port 53, protocol TCP port 53."
+    },
+    {
+      "id": "namespace-unset",
+      "kind": "namespace",
+      "text": "Creating the policy in default because the namespace was never set, then testing and seeing no change.",
+      "fix": "k config set-context --current --namespace=mars, then k get pods to prove it."
+    },
+    {
+      "id": "wget-on-node",
+      "kind": "wrong-place",
+      "text": "Running wget on the node, which is not selected by the policy, and recording a wrong REACHED for metrics.",
+      "fix": "k exec worker -- wget … : the policy applies to the Pod, so the test runs in the Pod."
+    }
   ]
 }

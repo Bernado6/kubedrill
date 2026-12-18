@@ -47,16 +47,56 @@
     }
   ],
   "names": [
-    { "label": "Context", "value": "k8s-build", "kind": "value" },
-    { "label": "Namespace", "value": "magpie", "kind": "resource" },
-    { "label": "PersistentVolume", "value": "ckad-magpie-pv", "kind": "resource" },
-    { "label": "PVC", "value": "magpie-data", "kind": "resource" },
-    { "label": "Pod", "value": "magpie-writer", "kind": "resource" },
-    { "label": "Image", "value": "busybox:1.36", "kind": "value" },
-    { "label": "hostPath", "value": "/tmp/ckad/magpie", "kind": "path" },
-    { "label": "Mount path", "value": "/data", "kind": "path" },
-    { "label": "File 1", "value": "/opt/course/5/bound.txt", "kind": "path" },
-    { "label": "File 2", "value": "/opt/course/5/capacity.txt", "kind": "path" }
+    {
+      "label": "Context",
+      "value": "k8s-build",
+      "kind": "value"
+    },
+    {
+      "label": "Namespace",
+      "value": "magpie",
+      "kind": "resource"
+    },
+    {
+      "label": "PersistentVolume",
+      "value": "ckad-magpie-pv",
+      "kind": "resource"
+    },
+    {
+      "label": "PVC",
+      "value": "magpie-data",
+      "kind": "resource"
+    },
+    {
+      "label": "Pod",
+      "value": "magpie-writer",
+      "kind": "resource"
+    },
+    {
+      "label": "Image",
+      "value": "busybox:1.36",
+      "kind": "value"
+    },
+    {
+      "label": "hostPath",
+      "value": "/tmp/ckad/magpie",
+      "kind": "path"
+    },
+    {
+      "label": "Mount path",
+      "value": "/data",
+      "kind": "path"
+    },
+    {
+      "label": "File 1",
+      "value": "/opt/course/5/bound.txt",
+      "kind": "path"
+    },
+    {
+      "label": "File 2",
+      "value": "/opt/course/5/capacity.txt",
+      "kind": "path"
+    }
   ],
   "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- pv: capacity accessModes sc reclaim hostPath phase claimRef label\"; kubectl get pv ckad-magpie-pv -o jsonpath='{.spec.capacity.storage} {.spec.accessModes} sc={.spec.storageClassName} {.spec.persistentVolumeReclaimPolicy} {.spec.hostPath.path} {.status.phase} {.spec.claimRef.namespace}/{.spec.claimRef.name} ckad={.metadata.labels.ckad}{\"\\n\"}'\necho \"--- pvc: phase volume request capacity sc accessModes\"; kubectl -n magpie get pvc magpie-data -o jsonpath='{.status.phase} {.spec.volumeName} req={.spec.resources.requests.storage} cap={.status.capacity.storage} sc={.spec.storageClassName} {.spec.accessModes}{\"\\n\"}'\necho \"--- no dynamic PV for magpie\"; kubectl get pv -o jsonpath='{range .items[?(@.spec.claimRef.namespace==\"magpie\")]}{.metadata.name}{\"\\n\"}{end}'\necho \"--- pod: phase image claim mountPath\"; kubectl -n magpie get pod magpie-writer -o jsonpath='{.status.phase} {.spec.containers[0].image} {.spec.volumes[*].persistentVolumeClaim.claimName} {.spec.containers[0].volumeMounts[*].mountPath}{\"\\n\"}'\necho \"--- file on node\"; cat /tmp/ckad/magpie/hello.txt\necho \"--- bound.txt\"; cat -A /opt/course/5/bound.txt\necho \"--- capacity.txt\"; cat -A /opt/course/5/capacity.txt",
   "passCriteria": [

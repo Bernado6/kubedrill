@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Question } from "../schema";
 import { useTimer } from "../hooks/useTimer";
 import { addAttempt } from "../lib/attempts";
@@ -6,11 +6,15 @@ import { copyText, drillLogLine } from "../lib/export";
 import { fmtClock, fmtMinutes, parseMinutes, todayIso } from "../lib/format";
 import type { ReportData, SetResult } from "../lib/report";
 import { hrefFor } from "../lib/router";
+import { sendToTerminal, setLabTask, useBus, useLab } from "../lib/terminal";
 import { namesFor, reqParts } from "../lib/text";
+import { CheckOutput } from "./CheckOutput";
 import { CodeBlock } from "./CodeBlock";
 import { Report } from "./Report";
 import { RichText } from "./RichText";
 import { Timer, timerTone } from "./Timer";
+import { TrapChecklist } from "./TrapChecklist";
+import { YourTraps } from "./YourTraps";
 
 export interface RunnerProps {
   crumb: string;
@@ -48,6 +52,7 @@ export function Runner(p: RunnerProps) {
   const [minutes, setMinutes] = useState("");
   const [score, setScore] = useState("");
   const [notes, setNotes] = useState("");
+  const [mistakes, setMistakes] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [where, setWhere] = useState("homelab k3s");
   const [saved, setSaved] = useState(false);
@@ -57,6 +62,16 @@ export function Runner(p: RunnerProps) {
   const current: Question | undefined = phase === "task" ? byId.get(queue[0]) : phase === "grading" ? byId.get(gradeList[0]) : undefined;
   const taskElapsed = timer.elapsed - taskStart;
   const totalWeight = p.tasks.reduce((s, q) => s + q.weightPercent, 0);
+  const lab = useLab();
+  const bus = useBus();
+  const termReady = lab.open && bus.state === "open";
+
+  // The terminal pane follows the task on screen; cleared when the run ends.
+  useEffect(() => {
+    if (current) setLabTask({ id: current.id, context: current.context, namespace: current.namespace });
+    else setLabTask(null);
+  }, [current]);
+  useEffect(() => () => setLabTask(null), []);
 
   const start = () => {
     setQueue(p.tasks.map((q) => q.id));
@@ -77,6 +92,7 @@ export function Runner(p: RunnerProps) {
     setMinutes(fmtMinutes(autoMinutes[first.id] ?? taskElapsed / 60));
     setScore("");
     setNotes("");
+    setMistakes([]);
     setError(null);
     setPhase("grading");
   };
@@ -98,6 +114,7 @@ export function Runner(p: RunnerProps) {
         setMinutes(fmtMinutes(first ? nextAuto[first.id] : 0));
         setScore("");
         setNotes("");
+        setMistakes([]);
         setError(null);
         setPhase("grading");
       }
@@ -124,7 +141,7 @@ export function Runner(p: RunnerProps) {
       return setError(`Score must be between 0 and ${current.weightPercent}`);
     }
     setError(null);
-    const next = { ...results, [current.id]: { minutes: Math.round(m * 100) / 100, scorePercent: s, outOf: current.weightPercent, notes: notes.trim() } };
+    const next = { ...results, [current.id]: { minutes: Math.round(m * 100) / 100, scorePercent: s, outOf: current.weightPercent, notes: notes.trim(), mistakes } };
     setResults(next);
     const restGrades = gradeList.slice(1);
     if (restGrades.length) {
@@ -133,6 +150,7 @@ export function Runner(p: RunnerProps) {
       setMinutes(fmtMinutes(autoMinutes[nq.id] ?? 0));
       setScore("");
       setNotes("");
+      setMistakes([]);
       return;
     }
     if (!p.deferGrading && queue.length > 1) {
@@ -211,6 +229,7 @@ export function Runner(p: RunnerProps) {
           <p className="muted tiny">{p.intro}</p>
         </section>
       )}
+      {phase === "idle" && <YourTraps />}
 
       {phase === "task" && current && (
         <section className="panel">
@@ -228,7 +247,14 @@ export function Runner(p: RunnerProps) {
             {p.showTaskLinks && <> · <a href={hrefFor({ name: "task", id: current.id })} target="_blank" rel="noreferrer">open full task</a></>}
           </p>
           <CodeBlock title="context" code={`kubectl config use-context ${current.context}\nkubectl config set-context --current --namespace=${current.namespace}`} />
-          <h3>Setup (untimed)</h3>
+          <div className="panel-head">
+            <h3>Setup (untimed)</h3>
+            {termReady && (
+              <button type="button" className="btn btn-sm btn-run" title="Run the setup block already on the node" onClick={() => sendToTerminal(`qb setup ${current.id}`)}>
+                qb setup ▸
+              </button>
+            )}
+          </div>
           <CodeBlock title="setup" code={current.setup} />
           <h3>Situation</h3>
           <p><RichText text={current.situation} names={namesFor(current)} /></p>
@@ -260,6 +286,7 @@ export function Runner(p: RunnerProps) {
             </h2>
             <span className="mono muted">{current.topic}</span>
           </div>
+          <CheckOutput questionId={current.id} />
           <CodeBlock title="checks" code={current.checks} />
           <h3>Pass criteria</h3>
           <ul>
@@ -274,6 +301,10 @@ export function Runner(p: RunnerProps) {
               Score (0–{current.weightPercent})
               <input className="mono" type="number" min={0} max={current.weightPercent} step={0.5} value={score} onChange={(e) => setScore(e.target.value)} />
             </label>
+            <div className="wide">
+              <p className="form-label">Traps you hit</p>
+              <TrapChecklist question={current} ticked={mistakes} onChange={setMistakes} />
+            </div>
             <label className="wide">
               Main mistake
               <input value={notes} onChange={(e) => setNotes(e.target.value)} />

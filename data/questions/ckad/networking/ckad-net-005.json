@@ -51,20 +51,76 @@
     }
   ],
   "names": [
-    { "label": "Context", "value": "k8s-net", "kind": "value" },
-    { "label": "Namespace", "value": "jupiter", "kind": "resource" },
-    { "label": "Policy to fix", "value": "db-allow-backend", "kind": "resource" },
-    { "label": "Deployment", "value": "db", "kind": "resource" },
-    { "label": "Service", "value": "db", "kind": "resource" },
-    { "label": "Allowed client Pod", "value": "backend", "kind": "resource" },
-    { "label": "Denied client Pod", "value": "reporting", "kind": "resource" },
-    { "label": "db Pod label", "value": "tier=db", "kind": "value" },
-    { "label": "Allowed client label", "value": "tier=backend", "kind": "value" },
-    { "label": "Service port", "value": "5432", "kind": "value" },
-    { "label": "Container port name", "value": "pg", "kind": "value" },
-    { "label": "Container port number", "value": "8080", "kind": "value" },
-    { "label": "Test command", "value": "wget -qO- -T 3 http://db:5432/hostname", "kind": "value" },
-    { "label": "File", "value": "/opt/course/5/fix.txt", "kind": "path" }
+    {
+      "label": "Context",
+      "value": "k8s-net",
+      "kind": "value"
+    },
+    {
+      "label": "Namespace",
+      "value": "jupiter",
+      "kind": "resource"
+    },
+    {
+      "label": "Policy to fix",
+      "value": "db-allow-backend",
+      "kind": "resource"
+    },
+    {
+      "label": "Deployment",
+      "value": "db",
+      "kind": "resource"
+    },
+    {
+      "label": "Service",
+      "value": "db",
+      "kind": "resource"
+    },
+    {
+      "label": "Allowed client Pod",
+      "value": "backend",
+      "kind": "resource"
+    },
+    {
+      "label": "Denied client Pod",
+      "value": "reporting",
+      "kind": "resource"
+    },
+    {
+      "label": "db Pod label",
+      "value": "tier=db",
+      "kind": "value"
+    },
+    {
+      "label": "Allowed client label",
+      "value": "tier=backend",
+      "kind": "value"
+    },
+    {
+      "label": "Service port",
+      "value": "5432",
+      "kind": "value"
+    },
+    {
+      "label": "Container port name",
+      "value": "pg",
+      "kind": "value"
+    },
+    {
+      "label": "Container port number",
+      "value": "8080",
+      "kind": "value"
+    },
+    {
+      "label": "Test command",
+      "value": "wget -qO- -T 3 http://db:5432/hostname",
+      "kind": "value"
+    },
+    {
+      "label": "File",
+      "value": "/opt/course/5/fix.txt",
+      "kind": "path"
+    }
   ],
   "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- policies in jupiter\"; kubectl -n jupiter get netpol --no-headers\necho \"--- podSelector\"; kubectl -n jupiter get netpol db-allow-backend -o jsonpath='{.spec.podSelector.matchLabels}{\"\\n\"}'\necho \"--- policyTypes\"; kubectl -n jupiter get netpol db-allow-backend -o jsonpath='{.spec.policyTypes}{\"\\n\"}'\necho \"--- from\"; kubectl -n jupiter get netpol db-allow-backend -o jsonpath='{.spec.ingress[0].from}{\"\\n\"}'\necho \"--- ports\"; kubectl -n jupiter get netpol db-allow-backend -o jsonpath='{.spec.ingress[0].ports}{\"\\n\"}'\necho \"--- rule count\"; kubectl -n jupiter get netpol db-allow-backend -o yaml | yq '.spec.ingress | length'\necho \"--- policy creation time (unchanged if edited in place)\"; kubectl -n jupiter get netpol db-allow-backend -o jsonpath='{.metadata.creationTimestamp}{\"\\n\"}'\necho \"--- pod labels untouched\"; kubectl -n jupiter get pods -L tier --no-headers\necho \"--- deployment untouched (port name:number, generation)\"; kubectl -n jupiter get deploy db -o jsonpath='{.spec.template.spec.containers[0].ports[0].name}:{.spec.template.spec.containers[0].ports[0].containerPort} gen={.metadata.generation}{\"\\n\"}'\necho \"--- service untouched\"; kubectl -n jupiter get svc db -o jsonpath='{.spec.ports[0].port} {.spec.ports[0].targetPort}{\"\\n\"}'\necho \"--- backend live\"; kubectl -n jupiter exec backend -- wget -qO- -T 3 http://db:5432/hostname >/dev/null 2>&1 && echo REACHED || echo BLOCKED\necho \"--- reporting live\"; kubectl -n jupiter exec reporting -- wget -qO- -T 3 http://db:5432/hostname >/dev/null 2>&1 && echo REACHED || echo BLOCKED\necho \"--- fix.txt\"; cat -A /opt/course/5/fix.txt",
   "passCriteria": [
@@ -130,5 +186,15 @@
     "Saving get -o yaml to a file, editing it and applying: resourceVersion Conflict, followed by delete and recreate, which the task forbids.",
     "Testing with wget from the node, which always reaches the Service, and recording reporting as blocked without proof.",
     "Writing fix.txt in a different shape (the policy YAML, a path without .spec, or only one of the two lines)."
+  ],
+  "docs": [
+    {
+      "title": "Service › Headless Services",
+      "url": "https://kubernetes.io/docs/concepts/services-networking/service/#headless-services"
+    },
+    {
+      "title": "DNS for Services and Pods › Pods",
+      "url": "https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pods"
+    }
   ]
 }

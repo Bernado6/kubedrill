@@ -51,19 +51,71 @@
     }
   ],
   "names": [
-    { "label": "Context", "value": "k8s-config", "kind": "value" },
-    { "label": "Namespace", "value": "argon", "kind": "resource" },
-    { "label": "Deployment", "value": "worker", "kind": "resource" },
-    { "label": "Secret 1", "value": "db-creds", "kind": "resource" },
-    { "label": "Literal 1", "value": "username=app", "kind": "value" },
-    { "label": "Literal 2", "value": "password=S3cure!", "kind": "value" },
-    { "label": "Secret 2", "value": "api-token", "kind": "resource" },
-    { "label": "Mount path", "value": "/etc/creds", "kind": "value" },
-    { "label": "File in Pod", "value": "/etc/creds/db.pass", "kind": "value" },
-    { "label": "Env var", "value": "DB_USER", "kind": "value" },
-    { "label": "Image", "value": "busybox:1.36", "kind": "value" },
-    { "label": "Token file", "value": "/opt/course/2/token.txt", "kind": "path" },
-    { "label": "Password file", "value": "/opt/course/2/pass.txt", "kind": "path" }
+    {
+      "label": "Context",
+      "value": "k8s-config",
+      "kind": "value"
+    },
+    {
+      "label": "Namespace",
+      "value": "argon",
+      "kind": "resource"
+    },
+    {
+      "label": "Deployment",
+      "value": "worker",
+      "kind": "resource"
+    },
+    {
+      "label": "Secret 1",
+      "value": "db-creds",
+      "kind": "resource"
+    },
+    {
+      "label": "Literal 1",
+      "value": "username=app",
+      "kind": "value"
+    },
+    {
+      "label": "Literal 2",
+      "value": "password=S3cure!",
+      "kind": "value"
+    },
+    {
+      "label": "Secret 2",
+      "value": "api-token",
+      "kind": "resource"
+    },
+    {
+      "label": "Mount path",
+      "value": "/etc/creds",
+      "kind": "value"
+    },
+    {
+      "label": "File in Pod",
+      "value": "/etc/creds/db.pass",
+      "kind": "value"
+    },
+    {
+      "label": "Env var",
+      "value": "DB_USER",
+      "kind": "value"
+    },
+    {
+      "label": "Image",
+      "value": "busybox:1.36",
+      "kind": "value"
+    },
+    {
+      "label": "Token file",
+      "value": "/opt/course/2/token.txt",
+      "kind": "path"
+    },
+    {
+      "label": "Password file",
+      "value": "/opt/course/2/pass.txt",
+      "kind": "path"
+    }
   ],
   "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- db-creds type and data\"; kubectl -n argon get secret db-creds -o jsonpath='{.type} {.data.username} {.data.password}{\"\\n\"}'\necho \"--- db-creds password decoded\"; kubectl -n argon get secret db-creds -o jsonpath='{.data.password}' | base64 -d | cat -A; echo\necho \"--- volumes\"; kubectl -n argon get deploy worker -o jsonpath='{.spec.template.spec.volumes}{\"\\n\"}'\necho \"--- volumeMounts\"; kubectl -n argon get deploy worker -o jsonpath='{.spec.template.spec.containers[0].volumeMounts}{\"\\n\"}'\necho \"--- env\"; kubectl -n argon get deploy worker -o jsonpath='{.spec.template.spec.containers[0].env}{\"\\n\"}'\necho \"--- image command ready\"; kubectl -n argon get deploy worker -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].command} {.status.readyReplicas}/{.spec.replicas}{\"\\n\"}'\necho \"--- ls /etc/creds in pod\"; kubectl -n argon exec deploy/worker -- ls /etc/creds\necho \"--- db.pass live\"; kubectl -n argon exec deploy/worker -- cat /etc/creds/db.pass; echo\necho \"--- DB_USER live\"; kubectl -n argon exec deploy/worker -- printenv DB_USER\necho \"--- token.txt\"; cat -A /opt/course/2/token.txt; echo\necho \"--- token.txt bytes\"; wc -c < /opt/course/2/token.txt\necho \"--- pass.txt\"; cat -A /opt/course/2/pass.txt; echo\necho \"--- pass.txt bytes\"; wc -c < /opt/course/2/pass.txt",
   "passCriteria": [
@@ -99,7 +151,17 @@
     },
     {
       "cmd": "k edit deploy worker",
-      "explain": "Add three things in the Pod template in one pass. Under spec.template.spec:\n      volumes:\n      - name: creds\n        secret:\n          secretName: db-creds\n          items:\n          - key: password\n            path: db.pass\nUnder the container:\n        volumeMounts:\n        - name: creds\n          mountPath: /etc/creds\n        env:\n        - name: DB_USER\n          valueFrom:\n            secretKeyRef:\n              name: db-creds\n              key: username\nitems limits the volume to the password key and path renames the file to db.pass; without items both username and password would appear as files. k edit on the live object avoids the resourceVersion conflict of re-applying saved YAML. Saving triggers a new rollout because the template changed."
+      "explain": "Add three things in the Pod template in one pass. Under spec.template.spec:\n```yaml\n      volumes:\n      - name: creds\n        secret:\n          secretName: db-creds\n          items:\n          - key: password\n            path: db.pass\n```\nUnder the container:\n```yaml\n        volumeMounts:\n        - name: creds\n          mountPath: /etc/creds\n        env:\n        - name: DB_USER\n          valueFrom:\n            secretKeyRef:\n              name: db-creds\n              key: username\n```\nitems limits the volume to the password key and path renames the file to db.pass; without items both username and password would appear as files. k edit on the live object avoids the resourceVersion conflict of re-applying saved YAML. Saving triggers a new rollout because the template changed.",
+      "docs": [
+        {
+          "title": "Define container environment variables using Secret data",
+          "url": "https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/#define-container-environment-variables-using-secret-data"
+        },
+        {
+          "title": "Project Secret keys to specific file paths",
+          "url": "https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/#project-secret-keys-to-specific-file-paths"
+        }
+      ]
     },
     {
       "cmd": "k rollout status deploy worker\nk exec deploy/worker -- ls /etc/creds\nk exec deploy/worker -- printenv DB_USER",

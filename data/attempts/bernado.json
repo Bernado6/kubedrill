@@ -6,7 +6,13 @@
     "minutes": 18.7,
     "scorePercent": 3,
     "outOf": 6,
-    "notes": "Selector + port fixed after delete/recreate loop; endpoints.txt wrong format; curl on terminal host; tmp-curl left running."
+    "notes": "Selector + port fixed after delete/recreate loop; endpoints.txt wrong format; curl on terminal host; tmp-curl left running.",
+    "mistakes": [
+      "stale-apply",
+      "bare-ips",
+      "curl-on-node",
+      "tmp-pod-left"
+    ]
   },
   {
     "questionId": "ckad-net-001",
@@ -15,6 +21,143 @@
     "minutes": 12,
     "scorePercent": 0,
     "outOf": 6,
-    "notes": "Unassisted: inspected selector but never compared with Pod labels; curl on node; tmp-curl left. Then completed fully with walkthrough."
+    "notes": "Unassisted: inspected selector but never compared with Pod labels; curl on node; tmp-curl left. Then completed fully with walkthrough.",
+    "mistakes": [
+      "selector-unchecked",
+      "curl-on-node",
+      "tmp-pod-left"
+    ]
+  },
+  {
+    "questionId": "ckad-net-001",
+    "date": "2026-12-08",
+    "where": "homelab k3s",
+    "minutes": 8,
+    "scorePercent": 6,
+    "outOf": 6,
+    "notes": "Untimed run, minutes set to the cap as a placeholder. use-context --current flag mixup; full YAML dumps instead of --show-labels; delete without $now.",
+    "mistakes": [
+      "use-context-current",
+      "yaml-dumps"
+    ]
+  },
+  {
+    "questionId": "ckad-net-001",
+    "date": "2026-12-09",
+    "where": "homelab k3s",
+    "minutes": 7.72,
+    "scorePercent": 4.5,
+    "outOf": 6,
+    "notes": "Ran out of clock on the finish: endpoints.txt kept the header row, tmp-curl left running.",
+    "mistakes": [
+      "header-in-file",
+      "tmp-pod-left"
+    ]
+  },
+  {
+    "questionId": "ckad-net-001",
+    "date": "2026-12-10",
+    "where": "homelab k3s",
+    "minutes": 6.7,
+    "scorePercent": 6,
+    "outOf": 6,
+    "notes": "Clean. Pace still slow: pipeline and curl run twice, get ep without the Service name, 55 s pause mid-task.",
+    "mistakes": [
+      "preview-then-rerun",
+      "ep-without-name"
+    ]
+  },
+  {
+    "questionId": "ckad-net-002",
+    "date": "2026-12-10",
+    "where": "homelab k3s",
+    "minutes": 5,
+    "scorePercent": 3,
+    "outOf": 5,
+    "notes": "Minutes not recorded, set to the cap as a placeholder. Wrote the Service ClusterIP as the node IP; curl hung; response.html empty. expose given the Service name first.",
+    "mistakes": [
+      "expose-wrong-name",
+      "clusterip-as-node-ip",
+      "empty-response-file",
+      "yq-array-path"
+    ]
+  },
+  {
+    "questionId": "ckad-net-002",
+    "date": "2026-12-10",
+    "where": "homelab k3s",
+    "minutes": 5,
+    "scorePercent": 5,
+    "outOf": 5,
+    "notes": "Redo, clean. Minutes not recorded, set to the cap as a placeholder. -o yaml jsonpath mixup, unquoted awk, preview then re-run of expose.",
+    "mistakes": [
+      "yaml-and-jsonpath",
+      "awk-unquoted",
+      "preview-then-rerun"
+    ]
+  },
+  {
+    "questionId": "ckad-net-003",
+    "date": "2026-12-10",
+    "where": "homelab k3s",
+    "minutes": 8,
+    "scorePercent": 7,
+    "outOf": 7,
+    "notes": "Clean. Minutes not recorded, set to the cap as a placeholder. k3s rejects rather than drops, so crawler got Connection refused; question text fixed.",
+    "mistakes": []
+  },
+  {
+    "questionId": "ckad-net-001",
+    "date": "2026-12-11",
+    "where": "homelab k3s",
+    "minutes": 4.92,
+    "scorePercent": 6,
+    "outOf": 6,
+    "notes": "Clean and under the 5 minute target. Shell slips only: awk brace unclosed, --no-headers on the third try, head without a file, get ep without the name.",
+    "mistakes": [
+      "awk-brace-unclosed",
+      "head-without-file",
+      "ep-without-name"
+    ]
+  },
+  {
+    "questionId": "ckad-net-002",
+    "date": "2026-12-11",
+    "where": "homelab k3s",
+    "minutes": 7.12,
+    "scorePercent": 5,
+    "outOf": 5,
+    "notes": "Full marks, over the 5 minute cap by 2:07. expose previewed with $do then re-run; port typed inside $(cat …); --no-headers on the second try; ediit typo.",
+    "mistakes": [
+      "preview-then-rerun",
+      "port-inside-substitution",
+      "no-headers-second-try"
+    ]
+  },
+  {
+    "questionId": "ckad-net-003",
+    "date": "2026-12-11",
+    "where": "homelab k3s",
+    "minutes": 12.68,
+    "scorePercent": 5,
+    "outOf": 7,
+    "notes": "Policies right, proved from both Pods. result.txt never written: printf with $vars, unquoted \\n and a stray ; failed four times, then checks run without the file. 4:41 over the cap.",
+    "mistakes": [
+      "printf-unquoted",
+      "file-abandoned"
+    ]
+  },
+  {
+    "questionId": "ckad-net-004",
+    "date": "2026-12-11",
+    "where": "homelab k3s",
+    "minutes": 11.08,
+    "scorePercent": 2,
+    "outOf": 8,
+    "notes": "api rule correct, DNS rule missing: NO-DNS, api BLOCKED, metrics BLOCKED for the wrong reason, result.txt not written. 1:05 over the cap. Walkthrough given; redo pending.",
+    "mistakes": [
+      "dns-rule-missing",
+      "both-blocked-misread"
+    ]
   }
 ]

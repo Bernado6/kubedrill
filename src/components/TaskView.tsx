@@ -1,16 +1,25 @@
 import { useEffect, useState } from "react";
 import { useTimer } from "../hooks/useTimer";
 import { useStoredAttempts } from "../lib/attempts";
+import { docsFor } from "../lib/docs";
 import { copyText, downloadText, questionToMarkdown } from "../lib/export";
 import { setLastQuestion, setVerified, useVerified } from "../lib/prefs";
 import { questionById } from "../lib/questions";
 import { hrefFor } from "../lib/router";
+import { sendToTerminal, setLabTask, useBus, useLab } from "../lib/terminal";
 import { namesFor, reqParts } from "../lib/text";
+import { trapsFor } from "../lib/traps";
 import { AttemptForm } from "./AttemptForm";
 import { AttemptHistory } from "./AttemptHistory";
+import { CheckOutput } from "./CheckOutput";
 import { CodeBlock } from "./CodeBlock";
+import { Explain } from "./Explain";
 import { Chip, RichText } from "./RichText";
+import { NextTask, SetNav } from "./SetNav";
 import { TimerCard } from "./TimerCard";
+import { TrapGroups } from "./TrapList";
+import { Tutor } from "./Tutor";
+import { YourTraps } from "./YourTraps";
 
 type Step = "prepare" | "solve" | "check" | "review" | "log";
 const STEPS: { id: Step; label: string }[] = [
@@ -33,10 +42,24 @@ export function TaskView({ id }: { id: string }) {
   const [ticked, setTicked] = useState<boolean[]>([]);
   const [verdicts, setVerdicts] = useState<Verdict[]>([]);
   const [copied, setCopied] = useState(false);
+  const lab = useLab();
+  const bus = useBus();
+  const termReady = lab.open && bus.state === "open";
 
   useEffect(() => {
     if (q) setLastQuestion(q.id);
   }, [q]);
+  // The terminal pane shows the context and namespace this task expects, until you leave it.
+  useEffect(() => {
+    if (q) setLabTask({ id: q.id, context: q.context, namespace: q.namespace });
+    return () => setLabTask(null);
+  }, [q]);
+  // A new task starts at Prepare with a fresh clock, even when reached from the previous task.
+  useEffect(() => {
+    setStep("prepare");
+    setTicked([]);
+    setVerdicts([]);
+  }, [id]);
 
   if (!q) {
     return (
@@ -51,6 +74,9 @@ export function TaskView({ id }: { id: string }) {
 
   const names = namesFor(q);
   const reqs = q.requirements.map(reqParts);
+  const traps = trapsFor(q, stored);
+  const trapHits = traps.reduce((s, t) => s + t.hits.length, 0);
+  const docs = docsFor(q);
   const doneCount = ticked.filter(Boolean).length;
   const passCount = verdicts.filter((v) => v === "pass").length;
   const graded = verdicts.filter(Boolean).length;
@@ -101,8 +127,10 @@ export function TaskView({ id }: { id: string }) {
                 <p>
                   The exam has you <code>ssh</code> to a host per task and <code>exit</code> after. Rehearse the hop on the homelab, then the four lines that cost you marks when skipped. The vim line stops YAML indentation slips when pasting.
                 </p>
-                <CodeBlock title="warm-up" code={`ssh localhost          # exam: ssh <host> named in the task; exit when done\nalias k=kubectl; complete -o default -F __start_kubectl k   # preset on exam hosts; verify with: k get po<Tab>\nexport do="--dry-run=client -o yaml" now="--force --grace-period=0"\necho $do; echo $now\nprintf 'set ts=2 sw=2 et\\n' > ~/.vimrc   # in vim before pasting YAML: :set paste`} />
+                <CodeBlock title="warm-up · type it, line by line" run="none" code={`ssh localhost          # exam: ssh <host> named in the task; exit when done\nalias k=kubectl; complete -o default -F __start_kubectl k   # preset on exam hosts; verify with: k get po<Tab>\nexport do="--dry-run=client -o yaml" now="--force --grace-period=0"\necho $do; echo $now\nprintf 'set ts=2 sw=2 et\\n' > ~/.vimrc   # in vim before pasting YAML: :set paste`} />
               </section>
+              <YourTraps />
+              <Tutor question={q} mode="prepare" />
               <section className="panel">
                 <p className="eyebrow">1 · Reset and switch context</p>
                 <p>
@@ -112,7 +140,19 @@ export function TaskView({ id }: { id: string }) {
                 <p className="muted tiny">On the node with the blocks copied: <code>qb task {q.id}</code>, <code>qb setup {q.id}</code>, <code>qb check {q.id}</code>.</p>
               </section>
               <section className="panel">
-                <p className="eyebrow">2 · Build the starting state (untimed)</p>
+                <div className="panel-head">
+                  <p className="eyebrow">2 · Build the starting state (untimed)</p>
+                  {termReady && (
+                    <span className="inline">
+                      <button type="button" className="btn btn-sm" title="Archive answers, delete practice namespaces, reset contexts" onClick={() => sendToTerminal("ckad-reset")}>
+                        ckad-reset
+                      </button>
+                      <button type="button" className="btn btn-sm btn-run" title="Run the setup block already on the node" onClick={() => sendToTerminal(`qb setup ${q.id}`)}>
+                        qb setup ▸
+                      </button>
+                    </span>
+                  )}
+                </div>
                 <CodeBlock title="setup" code={q.setup} />
                 {Object.keys(q.requires).length > 0 && (
                   <p className="muted tiny">
@@ -171,11 +211,13 @@ export function TaskView({ id }: { id: string }) {
                   Stop the clock and check my work
                 </button>
               </div>
+              <Tutor question={q} mode="solve" />
             </>
           )}
 
           {step === "check" && (
             <>
+              <CheckOutput questionId={q.id} />
               <section className="panel">
                 <p className="eyebrow">Check block · run on the node, grade on cluster state</p>
                 <CodeBlock title="checks" code={q.checks} />
@@ -236,37 +278,63 @@ export function TaskView({ id }: { id: string }) {
             <>
               <section className="panel">
                 <p className="eyebrow">Method</p>
-                <p className="method">{q.method}</p>
+                <p className="method"><RichText text={q.method} names={names} /></p>
               </section>
               <section className="panel">
-                <p className="eyebrow">Fastest reference solution</p>
+                <div className="panel-head">
+                  <p className="eyebrow">Fastest reference solution</p>
+                  <span className="muted tiny">names are chips: click to copy</span>
+                </div>
                 <ol className="solution">
                   {q.solution.map((s, i) => (
                     <li key={i}>
-                      <CodeBlock title={`step ${i + 1}`} code={s.cmd} />
-                      <p>{s.explain}</p>
+                      <CodeBlock title={`step ${i + 1}`} code={s.cmd} run="paste" />
+                      <Explain text={s.explain} names={names} />
+                      {s.docs && s.docs.length > 0 && (
+                        <p className="doc-links tiny">
+                          <span className="muted">Docs</span>
+                          {s.docs.map((d) => (
+                            <a key={d.url} href={d.url} target="_blank" rel="noreferrer">{d.title}</a>
+                          ))}
+                        </p>
+                      )}
                     </li>
                   ))}
                 </ol>
               </section>
+              {docs.length > 0 && (
+                <section className="panel">
+                  <div className="panel-head">
+                    <p className="eyebrow">Where it is in the docs</p>
+                    <span className="muted tiny">kubernetes.io and helm.sh are open in the exam</span>
+                  </div>
+                  <ul className="doc-list">
+                    {docs.map((d) => (
+                      <li key={d.url}>
+                        <a href={d.url} target="_blank" rel="noreferrer">{d.title}</a>
+                        <span className="mono muted tiny">{d.url.replace(/^https:\/\/(www\.)?/, "")}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
               <section className="panel">
                 <p className="eyebrow">Lessons</p>
                 <ul>
                   {q.lessons.map((l, i) => <li key={i}>{l}</li>)}
                 </ul>
-                <p className="eyebrow">Common mistakes</p>
-                <ul>
-                  {q.commonMistakes.map((m, i) => <li key={i}>{m}</li>)}
-                </ul>
-                {q.concepts.length > 0 && (
-                  <>
-                    <p className="eyebrow">Concepts</p>
-                    <div className="tags">
-                      {q.concepts.map((c) => <span key={c} className="tag">{c}</span>)}
-                    </div>
-                  </>
-                )}
               </section>
+              <section className="panel">
+                <div className="panel-head">
+                  <p className="eyebrow">Common mistakes</p>
+                  <span className="mono tiny">
+                    {trapHits ? <span className="warn">you hit {trapHits} here before</span> : <span className="muted">none ticked yet</span>}
+                    {" · "}<a href={hrefFor({ name: "mistakes" })}>all mistakes</a>
+                  </span>
+                </div>
+                <TrapGroups traps={traps} />
+              </section>
+              <Tutor question={q} mode="review" />
               <div className="ws-actions">
                 <button type="button" className="btn btn-primary btn-lg" onClick={() => setStep("log")}>
                   Log this attempt
@@ -304,15 +372,19 @@ export function TaskView({ id }: { id: string }) {
                   >
                     {copied ? "Copied" : "Copy markdown"}
                   </button>
-                  <a className="btn" href={hrefFor({ name: "list" })}>Exit question</a>
+                  <a className="btn" href={hrefFor({ name: "list" })}>All questions</a>
                 </div>
               </section>
+              <div className="ws-actions">
+                <NextTask q={q} />
+              </div>
             </>
           )}
         </div>
 
         <aside className="ws-side">
           <TimerCard timer={timer} capMinutes={q.capMinutes} />
+          <SetNav q={q} />
           <section className="panel names">
             <h2 className="h-md">Names and paths</h2>
             <p className="muted tiny">Tap a row to copy it exactly. No typos on exam day.</p>

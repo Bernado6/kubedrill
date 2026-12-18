@@ -32,15 +32,66 @@ export const requiresSchema = z.strictObject({
 });
 export type Requires = z.infer<typeof requiresSchema>;
 
+/** A pointer into the docs allowed in the exam (kubernetes.io, helm.sh), ideally to a section anchor. */
+export const docLinkSchema = z.strictObject({
+  title: z.string().min(1),
+  url: z.string().url(),
+});
+export type DocLink = z.infer<typeof docLinkSchema>;
+
+/**
+ * `explain` is prose with the light markup of requirements (**bold**, `code`,
+ * names become chips) plus fenced blocks for file contents:
+ *   ```yaml /opt/course/3/deny.yaml
+ *   ...
+ *   ```
+ * The word after the language is the panel title, usually the file path.
+ */
 export const solutionStepSchema = z.strictObject({
   cmd: z.string().min(1),
   explain: z.string().min(1),
+  docs: z.array(docLinkSchema).optional(),
 });
 export type SolutionStep = z.infer<typeof solutionStepSchema>;
 
 const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "date must be YYYY-MM-DD");
+
+/**
+ * The ways a task goes wrong, independent of the task. Every common mistake
+ * belongs to one kind, so the same slip can be counted across the whole bank
+ * and the learner sees the pattern, not just the instance.
+ */
+export const MISTAKE_KINDS = [
+  "namespace",
+  "flags",
+  "shell",
+  "stale-yaml",
+  "one-side",
+  "wrong-place",
+  "output-shape",
+  "cleanup",
+  "concept",
+  "pace",
+] as const;
+export type MistakeKind = (typeof MISTAKE_KINDS)[number];
+
+/**
+ * A common mistake is a plain string (legacy, kind guessed from the text) or
+ * an object with an explicit kind, an optional stable id (so attempts can
+ * point at it) and an optional one-line fix.
+ */
+export const mistakeSchema = z.union([
+  z.string().min(1),
+  z.strictObject({
+    id: z.string().regex(/^[a-z0-9-]+$/, "mistake id must be a kebab-case slug").optional(),
+    kind: z.enum(MISTAKE_KINDS),
+    text: z.string().min(1),
+    fix: z.string().min(1).optional(),
+  }),
+]);
+export type Mistake = z.infer<typeof mistakeSchema>;
 
 export const attemptSchema = z.strictObject({
   date: isoDate,
@@ -49,6 +100,8 @@ export const attemptSchema = z.strictObject({
   scorePercent: z.number().nonnegative(),
   outOf: z.number().positive(),
   notes: z.string().default(""),
+  /** Keys of the question's common mistakes hit in this attempt (id, or m<index> for plain strings). */
+  mistakes: z.array(z.string().min(1)).default([]),
 });
 export type Attempt = z.infer<typeof attemptSchema>;
 
@@ -106,10 +159,12 @@ export const questionSchema = z
     method: z.string().min(1),
     solution: z.array(solutionStepSchema).min(1),
     lessons: z.array(z.string().min(1)),
-    commonMistakes: z.array(z.string().min(1)),
+    commonMistakes: z.array(mistakeSchema),
     // Optional, platform-shaped fields.
     requires: requiresSchema.default({}),
     concepts: z.array(z.string().min(1)).default([]),
+    /** Hand-picked docs for the whole task; tag-derived links are added by the app. */
+    docs: z.array(docLinkSchema).default([]),
     // Legacy: attempts may still live inside a question file. New attempts go
     // to data/attempts/<person>.json or to localStorage.
     attempts: z.array(attemptSchema).default([]),
@@ -137,6 +192,14 @@ export const questionSchema = z
         message: `CKAD domain must be one of: ${CKAD_DOMAINS.join(", ")}`,
       });
     }
+    const seenIds = new Set<string>();
+    q.commonMistakes.forEach((m, i) => {
+      if (typeof m === "string" || !m.id) return;
+      if (seenIds.has(m.id)) {
+        ctx.addIssue({ code: "custom", path: ["commonMistakes", i, "id"], message: `duplicate mistake id "${m.id}"` });
+      }
+      seenIds.add(m.id);
+    });
   });
 
 export type Question = z.infer<typeof questionSchema>;

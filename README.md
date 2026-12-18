@@ -51,6 +51,7 @@ src/components/                            screens and the shared Runner (sets a
 scripts/validate.ts                        npm run validate
 scripts/export-blocks.ts                   npm run blocks
 scripts/ckad-reset.sh                      homelab reset (installed as ~/bin/ckad-reset)
+doc/questions-management.md                JSON → blocks → node: qb runner and ckad-reset
 Dockerfile, nginx.conf                     the published image
 .github/workflows/build.yml                validate + build on PRs, image on push to main
 .claude/skills/                            lead, architect, designer, add-question, drill
@@ -67,6 +68,8 @@ The validator enforces: id equals file name, folder matches domain, `capMinutes`
 ## Adding a question
 
 After a drill, `/add-question` with the transcript, or copy a sibling file and edit. Then `npm run validate` and `npm run blocks`, and re-copy `blocks/` to the node. Original content only; never reproduce Killer.sh or real exam tasks.
+
+How questions flow from JSON to the node and back (`npm run blocks`, the `qb` runner, `ckad-reset`): [doc/questions-management.md](doc/questions-management.md).
 
 ## Attempts
 

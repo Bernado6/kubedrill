@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Started by ttyd for every terminal tab the app opens.
+# $1 is the tab's name, passed by the app as ?arg=<name> (ttyd -a).
+# Each tab is a tmux session: new-session -A attaches if it already exists,
+# so a page reload or a dropped link lands back in the same shell.
+set -u
+session="${1:-drill}"
+session="${session//[^A-Za-z0-9_-]/}"      # tmux session names: keep it to safe characters
+export TERM=xterm-256color
+exec tmux -u -f "$HOME/.config/kubedrill/tmux.conf" new-session -A -s "${session:-drill}"

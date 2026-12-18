@@ -3,6 +3,8 @@ import type { Question } from "../schema";
 import { addAttempt, type StoredAttempt } from "../lib/attempts";
 import { copyText, drillLogLineFor } from "../lib/export";
 import { fmtMinutes, parseMinutes, todayIso } from "../lib/format";
+import { mistakesOf } from "../lib/mistakes";
+import { TrapChecklist } from "./TrapChecklist";
 
 interface Props {
   question: Question;
@@ -20,6 +22,7 @@ export function AttemptForm({ question, elapsedSeconds = 0, defaultScore, onSave
   const [score, setScore] = useState(defaultScore !== undefined ? String(defaultScore) : "");
   const [outOf, setOutOf] = useState(String(question.weightPercent));
   const [notes, setNotes] = useState("");
+  const [mistakes, setMistakes] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<StoredAttempt | null>(null);
   const [copied, setCopied] = useState(false);
@@ -36,6 +39,9 @@ export function AttemptForm({ question, elapsedSeconds = 0, defaultScore, onSave
     if (!Number.isFinite(o) || o <= 0) return setError("Out of must be a positive number");
     if (s > o) return setError("Score cannot exceed the task weight");
     setError(null);
+    // The drill-log line wants the main mistake first: when notes are empty,
+    // the ticked traps become the notes.
+    const tickedTexts = mistakesOf(question).filter((t) => mistakes.includes(t.key)).map((t) => t.text);
     const entry = addAttempt({
       questionId: question.id,
       date,
@@ -43,11 +49,13 @@ export function AttemptForm({ question, elapsedSeconds = 0, defaultScore, onSave
       minutes: Math.round(m * 100) / 100,
       scorePercent: s,
       outOf: o,
-      notes: notes.trim(),
+      notes: notes.trim() || tickedTexts.join("; "),
+      mistakes,
     });
     setSaved(entry);
     setScore("");
     setNotes("");
+    setMistakes([]);
     onSaved?.(entry);
   };
 
@@ -106,8 +114,12 @@ export function AttemptForm({ question, elapsedSeconds = 0, defaultScore, onSave
             required
           />
         </label>
+        <div className="wide">
+          <p className="form-label">Traps you hit · tick to track the pattern</p>
+          <TrapChecklist question={question} ticked={mistakes} onChange={setMistakes} />
+        </div>
         <label className="wide">
-          Notes (main mistake first)
+          Notes (main mistake first; empty = the ticked traps)
           <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </label>
         <div className="form-actions wide">

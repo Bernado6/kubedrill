@@ -3,14 +3,36 @@ import { getLastQuestion } from "../lib/prefs";
 import { dueNow } from "../lib/queue";
 import { questionById } from "../lib/questions";
 import { hrefFor, type Route } from "../lib/router";
+import { setLab, useBus, useLab } from "../lib/terminal";
+import { SetStrip } from "./SetNav";
 
 const LINKS: { label: string; route: Route; match: Route["name"][] }[] = [
   { label: "Home", route: { name: "home" }, match: ["home"] },
   { label: "Questions", route: { name: "list" }, match: ["list", "task"] },
   { label: "Review", route: { name: "due" }, match: ["due"] },
+  { label: "Mistakes", route: { name: "mistakes" }, match: ["mistakes"] },
+  { label: "Tutor", route: { name: "tutor" }, match: ["tutor"] },
   { label: "Mock exams", route: { name: "sets" }, match: ["sets", "set", "mock"] },
   { label: "Plan", route: { name: "plan" }, match: ["plan"] },
 ];
+
+/** Opens or hides the split view with the homelab shell. A dot shows the link state while it is open. */
+function TerminalToggle() {
+  const lab = useLab();
+  const bus = useBus();
+  const tone = !lab.open ? "" : bus.state === "open" ? "ok" : bus.state === "connecting" || bus.state === "reconnecting" ? "warn" : "bad";
+  return (
+    <button
+      type="button"
+      className={`btn term-toggle ${lab.open ? "on" : ""}`}
+      title={lab.open ? "Hide the terminal" : "Open a terminal on the homelab node beside the task"}
+      onClick={() => setLab({ open: !lab.open, focus: false })}
+    >
+      <span className={`lab-dot ${tone}`} />
+      Terminal
+    </button>
+  );
+}
 
 export function Header({ route }: { route: Route }) {
   const stored = useStoredAttempts();
@@ -26,13 +48,19 @@ export function Header({ route }: { route: Route }) {
         <a className="brand" href={hrefFor({ name: "home" })}>
           kubedrill
         </a>
-        <p className="crumb mono">
-          <a href={hrefFor({ name: "list" })}>Questions</a>
-          {q && <> / {q.exam} / Set {q.set}, task {q.taskInSet}</>}
-        </p>
-        <a className="btn" href={hrefFor({ name: "list" })}>
-          Exit question
-        </a>
+        <div className="crumb-wrap">
+          <p className="crumb mono">
+            <a href={hrefFor({ name: "list" })}>Questions</a>
+            {q && <> / {q.exam} / <a href={hrefFor({ name: "set", set: q.set })}>{q.domain}</a></>}
+          </p>
+          {q && <SetStrip q={q} />}
+        </div>
+        <div className="inline">
+          <TerminalToggle />
+          <a className="btn" href={hrefFor({ name: "list" })}>
+            All questions
+          </a>
+        </div>
       </header>
     );
   }
@@ -50,9 +78,12 @@ export function Header({ route }: { route: Route }) {
           </a>
         ))}
       </nav>
-      <a className="btn btn-primary" href={resume}>
-        Resume practice
-      </a>
+      <div className="inline">
+        <TerminalToggle />
+        <a className="btn btn-primary" href={resume}>
+          Resume practice
+        </a>
+      </div>
     </header>
   );
 }

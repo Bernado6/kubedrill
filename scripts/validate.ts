@@ -6,11 +6,14 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { formatIssues, questionSchema, recordedAttemptSchema } from "../src/schema.ts";
+import { mistakeKeys } from "../src/lib/mistakes.ts";
+import { parsePrimer } from "../src/lib/primerText.ts";
+import { formatIssues, questionSchema, recordedAttemptSchema, type Question } from "../src/schema.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const QUESTIONS_DIR = join(ROOT, "data", "questions");
 const ATTEMPTS_DIR = join(ROOT, "data", "attempts");
+const PRIMERS_DIR = join(ROOT, "data", "primers");
 
 // Folder name → exact domain name, so files cannot land in the wrong folder.
 const DOMAIN_FOLDERS: Record<string, Record<string, string>> = {
@@ -23,12 +26,12 @@ const DOMAIN_FOLDERS: Record<string, Record<string, string>> = {
   },
 };
 
-function walk(dir: string): string[] {
+function walk(dir: string, ext = ".json"): string[] {
   let out: string[] = [];
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
-    if (statSync(p).isDirectory()) out = out.concat(walk(p));
-    else if (name.endsWith(".json")) out.push(p);
+    if (statSync(p).isDirectory()) out = out.concat(walk(p, ext));
+    else if (name.endsWith(ext)) out.push(p);
   }
   return out;
 }
@@ -39,6 +42,7 @@ function readJson(path: string): unknown {
 
 let failures = 0;
 const ids = new Map<string, string>();
+const byId = new Map<string, Question>();
 
 const report = (path: string, problems: string[]) => {
   const rel = relative(ROOT, path);
@@ -71,6 +75,7 @@ for (const path of walk(QUESTIONS_DIR)) {
   if (q.id !== fileId) problems.push(`id "${q.id}" must equal file name "${fileId}"`);
   if (ids.has(q.id)) problems.push(`duplicate id, also in ${relative(ROOT, ids.get(q.id)!)}`);
   ids.set(q.id, path);
+  byId.set(q.id, q);
 
   const domainFolder = basename(dirname(path));
   const examFolder = basename(dirname(dirname(path)));
@@ -113,13 +118,41 @@ for (const path of attemptFiles) {
   parsed.data.forEach((a, i) => {
     if (!ids.has(a.questionId)) problems.push(`[${i}] questionId "${a.questionId}" does not exist`);
     if (a.scorePercent > a.outOf) problems.push(`[${i}] scorePercent ${a.scorePercent} exceeds outOf ${a.outOf}`);
+    const q = byId.get(a.questionId);
+    if (q) {
+      const keys = mistakeKeys(q);
+      for (const k of a.mistakes) {
+        if (!keys.has(k)) problems.push(`[${i}] mistake "${k}" is not a commonMistakes id in ${a.questionId}`);
+      }
+    }
   });
   report(path, problems);
 }
 
+// Primers: every file must parse; concepts without a primer are reported, not failed.
+let primerFiles: string[] = [];
+try {
+  primerFiles = walk(PRIMERS_DIR, ".md");
+} catch {
+  // no primers dir is fine
+}
+const primerSlugs = new Set<string>();
+for (const path of primerFiles) {
+  const p = parsePrimer(path, readFileSync(path, "utf8"));
+  if ("error" in p) {
+    report(path, [p.error]);
+    continue;
+  }
+  if (primerSlugs.has(p.slug)) report(path, [`duplicate primer slug "${p.slug}"`]);
+  primerSlugs.add(p.slug);
+  report(path, []);
+}
+const wanted = new Set([...byId.values()].flatMap((q) => q.concepts));
+const missingPrimers = [...wanted].filter((s) => !primerSlugs.has(s));
+
 console.log(
   failures === 0
-    ? `\nAll good: ${ids.size} question(s), ${attemptFiles.length} attempts file(s).`
+    ? `\nAll good: ${ids.size} question(s), ${attemptFiles.length} attempts file(s), ${primerFiles.length} primer(s); ${missingPrimers.length} of ${wanted.size} concept(s) still without a primer.`
     : `\n${failures} file(s) failed.`,
 );
 process.exit(failures === 0 ? 0 : 1);

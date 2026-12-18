@@ -43,12 +43,36 @@
     }
   ],
   "names": [
-    { "label": "Context", "value": "k8s-obs", "kind": "value" },
-    { "label": "Namespace", "value": "aconcagua", "kind": "resource" },
-    { "label": "Manifest", "value": "/opt/course/5/legacy.yaml", "kind": "path" },
-    { "label": "Deployment", "value": "legacy-api", "kind": "resource" },
-    { "label": "CronJob", "value": "legacy-report", "kind": "resource" },
-    { "label": "File", "value": "/opt/course/5/apiversions.txt", "kind": "path" }
+    {
+      "label": "Context",
+      "value": "k8s-obs",
+      "kind": "value"
+    },
+    {
+      "label": "Namespace",
+      "value": "aconcagua",
+      "kind": "resource"
+    },
+    {
+      "label": "Manifest",
+      "value": "/opt/course/5/legacy.yaml",
+      "kind": "path"
+    },
+    {
+      "label": "Deployment",
+      "value": "legacy-api",
+      "kind": "resource"
+    },
+    {
+      "label": "CronJob",
+      "value": "legacy-report",
+      "kind": "resource"
+    },
+    {
+      "label": "File",
+      "value": "/opt/course/5/apiversions.txt",
+      "kind": "path"
+    }
   ],
   "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- apiVersions in file\"; grep -n '^apiVersion' /opt/course/5/legacy.yaml\necho \"--- file applies\"; kubectl -n aconcagua apply --dry-run=server -f /opt/course/5/legacy.yaml\necho \"--- objects from file\"; kubectl -n aconcagua get -f /opt/course/5/legacy.yaml\necho \"--- deployment\"; kubectl -n aconcagua get deploy legacy-api -o jsonpath='replicas={.spec.replicas} ready={.status.readyReplicas} selector={.spec.selector.matchLabels} image={.spec.template.spec.containers[0].image}{\"\\n\"}'\necho \"--- cronjob\"; kubectl -n aconcagua get cj legacy-report -o jsonpath='{.spec.schedule} {.spec.jobTemplate.spec.template.spec.containers[0].image}{\"\\n\"}'\necho \"--- not in default\"; kubectl -n default get deploy/legacy-api cj/legacy-report 2>&1 | head -2\necho \"--- apiversions.txt\"; cat -A /opt/course/5/apiversions.txt",
   "passCriteria": [
@@ -72,7 +96,13 @@
     },
     {
       "cmd": "vim /opt/course/5/legacy.yaml",
-      "explain": "Change apps/v1beta1 to apps/v1 and batch/v1beta1 to batch/v1. Also add the selector that apps/v1 requires, under spec of the Deployment:\n  selector:\n    matchLabels:\n      app: legacy-api\nIt must match the template labels exactly or the apply is rejected with 'selector does not match template labels'."
+      "explain": "Change apps/v1beta1 to apps/v1 and batch/v1beta1 to batch/v1. Also add the selector that apps/v1 requires, under spec of the Deployment:\n```yaml /opt/course/5/legacy.yaml\n  selector:\n    matchLabels:\n      app: legacy-api\n```\nIt must match the template labels exactly or the apply is rejected with 'selector does not match template labels'.",
+      "docs": [
+        {
+          "title": "Deprecated API Migration Guide › v1.16",
+          "url": "https://kubernetes.io/docs/reference/using-api/deprecation-guide/#v1-16"
+        }
+      ]
     },
     {
       "cmd": "k apply -f /opt/course/5/legacy.yaml\nk get deploy,cj",

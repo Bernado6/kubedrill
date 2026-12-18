@@ -1,0 +1,28 @@
+# systemd unit: ttyd serving bernado's shell to the kubedrill app.
+# Install: sudo cp kubedrill-term.service /etc/systemd/system/ && sudo systemctl enable --now kubedrill-term
+#
+# Flags:
+#   --port 7681               plain HTTP on the node; TLS and login are Cloudflare's job
+#   --interface 192.168.100.22  bind to the LAN address so cluster pods can reach it (not 0.0.0.0)
+#   --base-path /term         ttyd answers at /term/ws and /term/token, matching the Ingress path
+#   --writable                keystrokes reach the shell (ttyd is read-only by default since 1.7)
+#   --url-arg                 ?arg=<name> from the app becomes $1 of kubedrill-shell (the tmux session)
+#   --ping-interval 30        websocket pings so Cloudflare's 100 s idle timeout never drops the link
+#   --max-clients 8           a handful of tabs, nothing more
+[Unit]
+Description=kubedrill terminal (ttyd + tmux) for the question bank
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bernado
+Group=bernado
+Environment=HOME=/home/bernado
+Environment=TERM=xterm-256color
+WorkingDirectory=/home/bernado
+ExecStart=/usr/bin/ttyd --port 7681 --interface 192.168.100.22 --base-path /term --writable --url-arg --ping-interval 30 --max-clients 8 /home/bernado/bin/kubedrill-shell
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

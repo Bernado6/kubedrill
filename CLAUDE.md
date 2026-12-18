@@ -14,6 +14,7 @@ Exam order: **CKAD**, target **Wed 3 Feb 2027** (voucher valid to 5 Oct 2027). T
 - Kubernetes commands run on my homelab. You cannot reach it: give me the commands, I run them and paste the output back.
 - Grade drills on **resulting cluster state** (what the real exam grades), never on style.
 - No hints mid-task unless I ask. If I am stuck or rusty, switch to walkthrough mode: explain the method, then step-by-step with reasons, then I redo it alone, timed.
+- I am learning the concepts, not just the commands, and that includes Linux shell basics. When a drill fails, explain the idea underneath in plain, relatable terms first (an analogy, then what the cluster shows, then where it bites), and make sure the app's Tutor has a primer for it before the redo.
 
 ## The real exam (Linux Foundation, checked Dec 2026)
 
@@ -81,7 +82,7 @@ Questions 1–5 of a domain form the series A set below, 6–10 form series B (s
 | 4 | Deployment | `k8s-deploy` | rolling update + rollback, strategy fields, canary via labels, Helm, Kustomize |
 | 5 | Observability | `k8s-obs` | probes, CrashLoopBackOff debug, Pending debug, deprecated API fix, `k top` / `k debug` |
 
-Progress so far: Set 1 Task 1 done with walkthrough (6 Dec 2026). Node fully prepared on 7 Dec (helm, new `ckad-reset`, `qb` runner with all blocks); Task 2's setup ran cleanly as a test. Next session: `ckad-reset`, `qb setup ckad-net-002`, timed attempt, `done <time>` with `qb check` output; then Tasks 3–5 of Set 1. The full workflow is in `../ckad/doc/setup/question-bank.md` (the CKAD-CKA-PREP notes repo, a sibling folder).
+Progress so far: Set 1 Task 1 done with walkthrough (6 Dec 2026). Node fully prepared on 7 Dec (helm, new `ckad-reset`, `qb` runner with all blocks); Task 2's setup ran cleanly as a test. Next session: `ckad-reset`, `qb setup ckad-net-002`, timed attempt, `done <time>` with `qb check` output; then Tasks 3–5 of Set 1. The full workflow is in `../doc/setup/question-bank.md` (this folder sits inside the CKAD-CKA-PREP notes repo as its own git repo, ignored by the parent).
 
 ## My known weak spots (from runs on 22 Oct and 6 Dec 2026)
 
@@ -124,26 +125,30 @@ A personal reference and redo tool. Each question is a drill task I actually pra
 | `checks` | string | Bash block whose output proves pass/fail |
 | `passCriteria` | string[] | What a passing check output looks like |
 | `method` | string | The reasoning pattern for this kind of task |
-| `solution` | `{cmd, explain}[]` | Fastest reference solution, every step explained |
+| `solution` | `{cmd, explain, docs?}[]` | Fastest reference solution, every step explained. `explain` uses the requirement markup (names become chips) and **file contents go in a fenced block**, never inline prose: ` ```yaml /opt/course/3/deny.yaml ` … ` ``` ` (the word after the language is the panel title). `docs` is `{title, url}[]` pointing at the exact kubernetes.io or helm.sh section for that step |
+| `docs` | `{title, url}[]`, optional | Hand-picked docs for the whole task; the app adds tag-derived pages from `src/lib/docs.ts` after them |
 | `lessons` | string[] | Short takeaways |
-| `commonMistakes` | string[] | Including ones I actually made |
+| `commonMistakes` | (string \| `{id?, kind, text, fix?}`)[] | Including ones I actually made. `kind` is one of `namespace`, `flags`, `shell`, `stale-yaml`, `one-side`, `wrong-place`, `output-shape`, `cleanup`, `concept`, `pace` (rules in `src/lib/mistakes.ts`); `id` is a kebab slug so attempts can point at it; `fix` is the one-line habit. Plain strings get a guessed kind, shown dashed in the app |
 | `requires` | object, optional | Cluster prerequisites: `ingressController`, `minNodes`, `storageClass`, `metricsServer` |
-| `concepts` | string[], optional | Primer slugs for the basics under the task (future `doc/primers/`) |
-| `attempts` | legacy, must be empty | History lives in `data/attempts/<person>.json` as `{questionId, date, where, minutes, scorePercent, outOf, notes}` |
+| `concepts` | string[], optional | Primer slugs for the Kubernetes ideas under the task. A primer is `data/primers/<slug>.md`: `# Title`, a one-sentence summary, then `## In plain words`, `## See it on your cluster`, `## Where it bites`. Linux primers live in `data/primers/linux/` and attach themselves to a task by what its solution types (rules in `src/lib/primerText.ts`) |
+| `attempts` | legacy, must be empty | History lives in `data/attempts/<person>.json` as `{questionId, date, where, minutes, scorePercent, outOf, notes, mistakes}`; `mistakes` lists the `id`s (or `m<index>` for plain strings) of the question's common mistakes hit in that attempt, and the validator checks they exist |
 
 ### Features, in order
 1. List view: filter by exam, domain, tag, and "never passed"; search on topic/requirements; shows best time and last score.
-2. Task view: header (context, namespace, weight, cap), setup with copy button, requirements, start/pause timer with cap warning.
-3. Reveal panels, hidden until clicked: checks + pass criteria, then method + solution with explanations, then lessons and common mistakes.
+2. Task view: header (context, namespace, weight, cap), setup with copy button, requirements, start/pause timer with cap warning. Navigation stays inside the set: a strip in the top bar (‹ 1 2 3 4 5 › with a status dot per task), a "Set N" panel in the side column on every step with previous/next and `[` / `]` keys, and a "Next task" button after the log. The last task of a set leads to the first of the next.
+3. Reveal panels, hidden until clicked: checks + pass criteria, then method + solution with explanations (fenced YAML rendered as copyable file panels, names as chips, a docs anchor per step and a "Where it is in the docs" list for the task), then lessons and common mistakes.
 4. Log attempt form (minutes, score, notes) → localStorage; attempt history per task.
 5. Set mode: run the 5 tasks of a set in order with one overall timer and a summary at the end.
 6. Export: a task as markdown, and the drill-log line in the `drill-log.md` format.
 7. Review queue (`#/review`): failed or over-cap tasks come back after 3, 7, 14 days until passed clean.
 8. Mock exam (`#/mock`): 16 mixed tasks weighted 4/3/3/3/3, one 2-hour clock, grading only at the end, report by domain.
 9. `npm run blocks` exports every setup/check block plus the `qb` runner to `blocks/` for copying to the node; a "verified on cluster" tick per question tracks which check blocks have been proven.
+10. Mistakes (`#/mistakes`): every common mistake in the bank grouped by kind of slip, each kind with its one-line rule. Logging an attempt (task Log step, set mode grading) has a "traps you hit" checklist; ticked traps carry a dated amber badge in the task's Review step, feed the "Your recurring traps" table, and the most-hit kinds are shown with their rules on the Prepare step and before a set starts. Generic habits only before the clock, never the task's solution.
+11. Tutor (`#/tutor` and a panel in every task): primers written in a tutor's voice, relatable first, cluster second. Two shelves: Kubernetes concepts (from the question's `concepts`) and Linux shell skills (quoting, redirection, `$( )`, awk, printf, vim, jsonpath, variables), the latter attached automatically by what the solution types. In the task: Prepare shows them with one-liners to read before the clock, Solve shows titles only (opening one is a hint, log the attempt as assisted), Review shows them again. Primers for a set are written when that set is first drilled; the Tutor page lists concepts still to write.
+12. Lab (the "Terminal" button in the header, added 18 Dec 2026): task on the left, a live shell on `quantum` on the right, draggable divider, terminal-only focus mode. The shell is xterm.js talking to **ttyd + tmux** on the node, served same-origin at `/term` behind the same Cloudflare Access login as the app; install files and steps in `deploy/terminal/`. Each tab is a tmux session, so reloads and dropped links return to the same shell; tmux's status line shows the real current context and namespace, while the pane header shows what the task expects, with a Switch button. Code blocks gain a Run (or Type, for solution steps) button; Prepare has `qb setup` and `ckad-reset` buttons; Check has "Run qb check" which captures the output into the page for grading. No backend in the app: it works fully with the terminal unreachable. Dev server: `KUBEDRILL_TERM=http://<node-ip>:7681 npm run dev` proxies `/term`.
 
 ### Adding a question
-After each drill, run `/add-question` with the transcript, or add one JSON file by hand following the schema; `npm run validate` (zod, `scripts/validate.ts`) must pass for every file. Keep `setup` and `checks` exactly as run on the homelab.
+After each drill, run `/add-question` with the transcript, or add one JSON file by hand following the schema; `npm run validate` (zod, `scripts/validate.ts`) must pass for every file. Keep `setup` and `checks` exactly as run on the homelab. After grading a drill, every slip I actually made becomes an object entry in that question's `commonMistakes` with an `id`, a `kind` and a `fix`, and the attempt in `data/attempts/bernado.json` lists those ids under `mistakes`. Existing plain-string entries are upgraded to objects when the question is first drilled.
 
 ### Roles (skills in `.claude/skills/`)
 `/lead` plans and protects the exam date, `/architect` owns schema and data flow, `/designer` owns the UI, `/add-question` turns a drill into a JSON file, `/drill` runs the exam simulation and grading.

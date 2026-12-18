@@ -47,13 +47,41 @@
     }
   ],
   "names": [
-    { "label": "Context", "value": "k8s-obs", "kind": "value" },
-    { "label": "Namespace", "value": "everest", "kind": "resource" },
-    { "label": "Deployment", "value": "gateway", "kind": "resource" },
-    { "label": "Service", "value": "gateway-svc", "kind": "resource" },
-    { "label": "Probe path", "value": "/healthz", "kind": "value" },
-    { "label": "Container port", "value": "8080", "kind": "value" },
-    { "label": "File", "value": "/opt/course/1/ready-pods.txt", "kind": "path" }
+    {
+      "label": "Context",
+      "value": "k8s-obs",
+      "kind": "value"
+    },
+    {
+      "label": "Namespace",
+      "value": "everest",
+      "kind": "resource"
+    },
+    {
+      "label": "Deployment",
+      "value": "gateway",
+      "kind": "resource"
+    },
+    {
+      "label": "Service",
+      "value": "gateway-svc",
+      "kind": "resource"
+    },
+    {
+      "label": "Probe path",
+      "value": "/healthz",
+      "kind": "value"
+    },
+    {
+      "label": "Container port",
+      "value": "8080",
+      "kind": "value"
+    },
+    {
+      "label": "File",
+      "value": "/opt/course/1/ready-pods.txt",
+      "kind": "path"
+    }
   ],
   "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- liveness\"; kubectl -n everest get deploy gateway -o jsonpath='{.spec.template.spec.containers[0].livenessProbe}{\"\\n\"}'\necho \"--- readiness\"; kubectl -n everest get deploy gateway -o jsonpath='{.spec.template.spec.containers[0].readinessProbe}{\"\\n\"}'\necho \"--- image args replicas\"; kubectl -n everest get deploy gateway -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].args} {.spec.replicas}{\"\\n\"}'\necho \"--- deployment status\"; kubectl -n everest get deploy gateway -o jsonpath='ready={.status.readyReplicas} available={.status.availableReplicas}{\"\\n\"}'\necho \"--- pods name ready restarts\"; kubectl -n everest get pods -l app=gateway -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.status.conditions[?(@.type==\"Ready\")].status}{\"\\t\"}{.status.containerStatuses[0].restartCount}{\"\\n\"}{end}'\necho \"--- endpoints\"; kubectl -n everest get ep gateway-svc\necho \"--- service untouched\"; kubectl -n everest get svc gateway-svc -o jsonpath='{.spec.ports[0].port} {.spec.ports[0].targetPort}{\"\\n\"}'\necho \"--- ready-pods.txt\"; cat -A /opt/course/1/ready-pods.txt\necho \"--- file matches live pods\"; diff <(sort /opt/course/1/ready-pods.txt) <(kubectl -n everest get pods -l app=gateway -o jsonpath='{range .items[*]}{.metadata.name}{\"\\n\"}{end}' | sort) && echo MATCH",
   "passCriteria": [
@@ -79,7 +107,13 @@
     },
     {
       "cmd": "k edit deploy gateway",
-      "explain": "Edit the live Deployment instead of applying a stale get -o yaml copy, which would hit a resourceVersion conflict. Under the container add:\n        livenessProbe:\n          httpGet:\n            path: /healthz\n            port: 8080\n          initialDelaySeconds: 5\n          periodSeconds: 10\n          timeoutSeconds: 2\n          failureThreshold: 3\n        readinessProbe:\n          httpGet:\n            path: /healthz\n            port: 8080\n          initialDelaySeconds: 3\n          periodSeconds: 5\nSave with :wq. Changing the template triggers a rolling update."
+      "explain": "Edit the live Deployment instead of applying a stale get -o yaml copy, which would hit a resourceVersion conflict. Under the container add:\n```yaml\n        livenessProbe:\n          httpGet:\n            path: /healthz\n            port: 8080\n          initialDelaySeconds: 5\n          periodSeconds: 10\n          timeoutSeconds: 2\n          failureThreshold: 3\n        readinessProbe:\n          httpGet:\n            path: /healthz\n            port: 8080\n          initialDelaySeconds: 3\n          periodSeconds: 5\n```\nSave with :wq. Changing the template triggers a rolling update.",
+      "docs": [
+        {
+          "title": "Define a liveness HTTP request",
+          "url": "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-a-liveness-http-request"
+        }
+      ]
     },
     {
       "cmd": "k rollout status deploy gateway\nk get pods",

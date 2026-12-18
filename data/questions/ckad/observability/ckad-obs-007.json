@@ -48,13 +48,41 @@
     }
   ],
   "names": [
-    { "label": "Context", "value": "k8s-obs", "kind": "value" },
-    { "label": "Namespace", "value": "fuji", "kind": "resource" },
-    { "label": "Deployment", "value": "catalog", "kind": "resource" },
-    { "label": "Service", "value": "catalog-svc", "kind": "resource" },
-    { "label": "Readiness file", "value": "/tmp/ready", "kind": "value" },
-    { "label": "Port", "value": "80", "kind": "value" },
-    { "label": "File", "value": "/opt/course/7/drained.txt", "kind": "path" }
+    {
+      "label": "Context",
+      "value": "k8s-obs",
+      "kind": "value"
+    },
+    {
+      "label": "Namespace",
+      "value": "fuji",
+      "kind": "resource"
+    },
+    {
+      "label": "Deployment",
+      "value": "catalog",
+      "kind": "resource"
+    },
+    {
+      "label": "Service",
+      "value": "catalog-svc",
+      "kind": "resource"
+    },
+    {
+      "label": "Readiness file",
+      "value": "/tmp/ready",
+      "kind": "value"
+    },
+    {
+      "label": "Port",
+      "value": "80",
+      "kind": "value"
+    },
+    {
+      "label": "File",
+      "value": "/opt/course/7/drained.txt",
+      "kind": "path"
+    }
   ],
   "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- readiness\"; kubectl -n fuji get deploy catalog -o jsonpath='{.spec.template.spec.containers[0].readinessProbe}{\"\\n\"}'\necho \"--- startup\"; kubectl -n fuji get deploy catalog -o jsonpath='{.spec.template.spec.containers[0].startupProbe}{\"\\n\"}'\necho \"--- liveness\"; kubectl -n fuji get deploy catalog -o jsonpath='{.spec.template.spec.containers[0].livenessProbe}{\"\\n\"}'\necho \"--- replicas\"; kubectl -n fuji get deploy catalog -o jsonpath='{.spec.replicas} {.status.replicas}{\"\\n\"}'\necho \"--- pods name phase ready restarts\"; kubectl -n fuji get pods -l app=catalog -o jsonpath='{range .items[*]}{.metadata.name}{\"\\t\"}{.status.phase}{\"\\t\"}{.status.conditions[?(@.type==\"Ready\")].status}{\"\\t\"}{.status.containerStatuses[0].restartCount}{\"\\n\"}{end}'\necho \"--- endpoints\"; kubectl -n fuji get ep catalog-svc -o jsonpath='ready={.subsets[*].addresses[*].targetRef.name} notready={.subsets[*].notReadyAddresses[*].targetRef.name}{\"\\n\"}'\necho \"--- drained.txt\"; cat -A /opt/course/7/drained.txt\necho \"--- drained pod live state\"; kubectl -n fuji get pod \"$(head -1 /opt/course/7/drained.txt)\" -o jsonpath='{.status.phase} ready={.status.conditions[?(@.type==\"Ready\")].status} restarts={.status.containerStatuses[0].restartCount}{\"\\n\"}'\necho \"--- file gone\"; kubectl -n fuji exec \"$(head -1 /opt/course/7/drained.txt)\" -- ls /tmp/ready 2>&1",
   "passCriteria": [
@@ -76,7 +104,17 @@
     },
     {
       "cmd": "k edit deploy catalog",
-      "explain": "One edit adds all three probes under the container, at the same level as image and ports:\n        readinessProbe:\n          exec:\n            command: [\"cat\", \"/tmp/ready\"]\n          periodSeconds: 3\n          failureThreshold: 1\n        startupProbe:\n          httpGet:\n            path: /\n            port: 80\n          periodSeconds: 5\n          failureThreshold: 12\n        livenessProbe:\n          tcpSocket:\n            port: 80\n          initialDelaySeconds: 10\n          periodSeconds: 20\nexec.command is a list, not a string. Save with :wq; the template change starts a rollout."
+      "explain": "One edit adds all three probes under the container, at the same level as image and ports:\n```yaml\n        readinessProbe:\n          exec:\n            command: [\"cat\", \"/tmp/ready\"]\n          periodSeconds: 3\n          failureThreshold: 1\n        startupProbe:\n          httpGet:\n            path: /\n            port: 80\n          periodSeconds: 5\n          failureThreshold: 12\n        livenessProbe:\n          tcpSocket:\n            port: 80\n          initialDelaySeconds: 10\n          periodSeconds: 20\n```\nexec.command is a list, not a string. Save with :wq; the template change starts a rollout.",
+      "docs": [
+        {
+          "title": "Define a liveness command",
+          "url": "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-a-liveness-command"
+        },
+        {
+          "title": "Protect slow starting containers with startup probes",
+          "url": "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-startup-probes"
+        }
+      ]
     },
     {
       "cmd": "k rollout status deploy catalog\nk get pods -o wide",

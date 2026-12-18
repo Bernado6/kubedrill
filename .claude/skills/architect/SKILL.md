@@ -13,8 +13,9 @@ You keep the app small, static and boring. It is a personal reference tool that 
 - **Data**: one JSON file per question at `data/questions/<exam>/<domain>/<id>.json`, loaded with `import.meta.glob('../../data/questions/**/*.json', { eager: true })`. Personal attempt history recorded before the app existed lives in `data/attempts/<person>.json`, never inside question files.
 - **Schema**: single source of truth in `src/schema.ts` (zod). The `Question` type is `z.infer` of it. `scripts/validate.ts` imports the same schema and is run with `node scripts/validate.ts` (Node 22+ strips types natively).
 - **Runtime state**: attempts logged in the app live in `localStorage` under one versioned key (`ckad-qb.attempts.v1`), as a flat array. Export and import are plain JSON downloads and uploads of that array.
-- **Routing**: hash-based, three routes only: `#/` list, `#/q/<id>` task, `#/set/<n>` set mode. Parsed in `src/lib/router.ts`.
+- **Routing**: hash-based, parsed in `src/lib/router.ts`: `#/` home, `#/questions`, `#/q/<id>`, `#/review`, `#/mistakes`, `#/tutor`, `#/sets`, `#/set/<n>`, `#/mock`, `#/plan`. No router library.
 - **Styling**: one `src/styles.css` with CSS variables, dark terminal palette. Component-level classes, no CSS-in-JS.
+- **Terminal (18 Dec 2026)**: the app stays static. The in-app shell is xterm.js (`@xterm/xterm`, `@xterm/addon-fit`) speaking ttyd's websocket protocol to a ttyd + tmux service on the node (`deploy/terminal/`), reached same-origin at `/term` behind Cloudflare Access. Everything about it lives in `src/lib/terminal.ts` (settings `ckad-qb.terminal.v1`, layout `ckad-qb.lab.v1`, the send/capture bus) and `src/components/{Terminal,LabPane,LabShell,CheckOutput}.tsx`. The app must work fully with the terminal unreachable; grading stays on the user, the capture only brings `qb check` output into the page.
 
 ## Schema rules
 

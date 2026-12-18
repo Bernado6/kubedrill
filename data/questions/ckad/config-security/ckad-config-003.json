@@ -45,16 +45,56 @@
     }
   ],
   "names": [
-    { "label": "Context", "value": "k8s-config", "kind": "value" },
-    { "label": "Namespace", "value": "krypton", "kind": "resource" },
-    { "label": "Deployment", "value": "inventory", "kind": "resource" },
-    { "label": "ServiceAccount", "value": "inventory-sa", "kind": "resource" },
-    { "label": "Role", "value": "pod-reader", "kind": "resource" },
-    { "label": "RoleBinding", "value": "pod-reader-binding", "kind": "resource" },
-    { "label": "Impersonated user", "value": "system:serviceaccount:krypton:inventory-sa", "kind": "value" },
-    { "label": "Pod-level field", "value": "automountServiceAccountToken: false", "kind": "value" },
-    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
-    { "label": "Answer file", "value": "/opt/course/3/can-i.txt", "kind": "path" }
+    {
+      "label": "Context",
+      "value": "k8s-config",
+      "kind": "value"
+    },
+    {
+      "label": "Namespace",
+      "value": "krypton",
+      "kind": "resource"
+    },
+    {
+      "label": "Deployment",
+      "value": "inventory",
+      "kind": "resource"
+    },
+    {
+      "label": "ServiceAccount",
+      "value": "inventory-sa",
+      "kind": "resource"
+    },
+    {
+      "label": "Role",
+      "value": "pod-reader",
+      "kind": "resource"
+    },
+    {
+      "label": "RoleBinding",
+      "value": "pod-reader-binding",
+      "kind": "resource"
+    },
+    {
+      "label": "Impersonated user",
+      "value": "system:serviceaccount:krypton:inventory-sa",
+      "kind": "value"
+    },
+    {
+      "label": "Pod-level field",
+      "value": "automountServiceAccountToken: false",
+      "kind": "value"
+    },
+    {
+      "label": "Image",
+      "value": "nginx:1.27-alpine",
+      "kind": "value"
+    },
+    {
+      "label": "Answer file",
+      "value": "/opt/course/3/can-i.txt",
+      "kind": "path"
+    }
   ],
   "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- sa\"; kubectl -n krypton get sa inventory-sa -o jsonpath='{.metadata.name}{\"\\n\"}'\necho \"--- role rules\"; kubectl -n krypton get role pod-reader -o jsonpath='{range .rules[*]}{.resources} {.verbs}{\"\\n\"}{end}'\necho \"--- rolebinding\"; kubectl -n krypton get rolebinding pod-reader-binding -o jsonpath='{.roleRef.kind}/{.roleRef.name} -> {range .subjects[*]}{.kind}/{.namespace}/{.name}{end}{\"\\n\"}'\necho \"--- deployment sa automount\"; kubectl -n krypton get deploy inventory -o jsonpath='{.spec.template.spec.serviceAccountName} {.spec.template.spec.automountServiceAccountToken}{\"\\n\"}'\necho \"--- pod sa automount mounts\"; kubectl -n krypton get pods -l app=inventory -o jsonpath='{range .items[*]}{.spec.serviceAccountName} {.spec.automountServiceAccountToken} {.spec.containers[0].volumeMounts}{\"\\n\"}{end}'\necho \"--- ready\"; kubectl -n krypton get deploy inventory -o jsonpath='{.status.readyReplicas}/{.spec.replicas}{\"\\n\"}'\necho \"--- can-i live\"; for q in \"list pods\" \"delete pods\" \"get configmaps\" \"list secrets\"; do kubectl auth can-i $q --as=system:serviceaccount:krypton:inventory-sa -n krypton; done\necho \"--- can-i.txt\"; cat -A /opt/course/3/can-i.txt",
   "passCriteria": [
@@ -79,7 +119,13 @@
     },
     {
       "cmd": "k create role pod-reader --verb=get,list,watch --resource=pods $do > /opt/course/3/role.yaml\nvim /opt/course/3/role.yaml",
-      "explain": "k create role builds one rule from its flags: adding --resource=configmaps to the same command would give configmaps get, list and watch too, which over-grants. Generate the pods rule with $do, then append a second rule under rules: in vim:\n- apiGroups:\n  - \"\"\n  resources:\n  - configmaps\n  verbs:\n  - get\nSave with :wq. Alternative without vim: create the role live, then k patch role pod-reader --type=json -p '[{\"op\":\"add\",\"path\":\"/rules/-\",\"value\":{\"apiGroups\":[\"\"],\"resources\":[\"configmaps\"],\"verbs\":[\"get\"]}}]'."
+      "explain": "k create role builds one rule from its flags: adding --resource=configmaps to the same command would give configmaps get, list and watch too, which over-grants. Generate the pods rule with $do, then append a second rule under rules: in vim:\n```yaml /opt/course/3/role.yaml\n- apiGroups:\n  - \"\"\n  resources:\n  - configmaps\n  verbs:\n  - get\n```\nSave with :wq. Alternative without vim: create the role live, then k patch role pod-reader --type=json -p '[{\"op\":\"add\",\"path\":\"/rules/-\",\"value\":{\"apiGroups\":[\"\"],\"resources\":[\"configmaps\"],\"verbs\":[\"get\"]}}]'.",
+      "docs": [
+        {
+          "title": "RBAC › Role example",
+          "url": "https://kubernetes.io/docs/reference/access-authn-authz/rbac/#role-example"
+        }
+      ]
     },
     {
       "cmd": "k apply -f /opt/course/3/role.yaml\nk describe role pod-reader",

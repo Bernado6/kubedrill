@@ -51,19 +51,71 @@
     }
   ],
   "names": [
-    { "label": "Context", "value": "k8s-config", "kind": "value" },
-    { "label": "Namespace", "value": "zinc", "kind": "resource" },
-    { "label": "Pod", "value": "auditor", "kind": "resource" },
-    { "label": "Image", "value": "nginxinc/nginx-unprivileged:1.27-alpine", "kind": "value" },
-    { "label": "Manifest", "value": "/opt/course/10/auditor.yaml", "kind": "path" },
-    { "label": "Secret", "value": "regcred", "kind": "resource" },
-    { "label": "Registry", "value": "registry.example.com", "kind": "value" },
-    { "label": "Username", "value": "ci", "kind": "value" },
-    { "label": "Password", "value": "ci-P4ss-2026", "kind": "value" },
-    { "label": "Email", "value": "ci@example.com", "kind": "value" },
-    { "label": "ServiceAccount", "value": "auditor-sa", "kind": "resource" },
-    { "label": "File 1", "value": "/opt/course/10/violations.txt", "kind": "path" },
-    { "label": "File 2", "value": "/opt/course/10/pullsecret.txt", "kind": "path" }
+    {
+      "label": "Context",
+      "value": "k8s-config",
+      "kind": "value"
+    },
+    {
+      "label": "Namespace",
+      "value": "zinc",
+      "kind": "resource"
+    },
+    {
+      "label": "Pod",
+      "value": "auditor",
+      "kind": "resource"
+    },
+    {
+      "label": "Image",
+      "value": "nginxinc/nginx-unprivileged:1.27-alpine",
+      "kind": "value"
+    },
+    {
+      "label": "Manifest",
+      "value": "/opt/course/10/auditor.yaml",
+      "kind": "path"
+    },
+    {
+      "label": "Secret",
+      "value": "regcred",
+      "kind": "resource"
+    },
+    {
+      "label": "Registry",
+      "value": "registry.example.com",
+      "kind": "value"
+    },
+    {
+      "label": "Username",
+      "value": "ci",
+      "kind": "value"
+    },
+    {
+      "label": "Password",
+      "value": "ci-P4ss-2026",
+      "kind": "value"
+    },
+    {
+      "label": "Email",
+      "value": "ci@example.com",
+      "kind": "value"
+    },
+    {
+      "label": "ServiceAccount",
+      "value": "auditor-sa",
+      "kind": "resource"
+    },
+    {
+      "label": "File 1",
+      "value": "/opt/course/10/violations.txt",
+      "kind": "path"
+    },
+    {
+      "label": "File 2",
+      "value": "/opt/course/10/pullsecret.txt",
+      "kind": "path"
+    }
   ],
   "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- namespace labels\"; kubectl get ns zinc -o jsonpath='{.metadata.labels.pod-security\\.kubernetes\\.io/enforce} {.metadata.labels.pod-security\\.kubernetes\\.io/enforce-version}{\"\\n\"}'\necho \"--- violations.txt\"; cat -A /opt/course/10/violations.txt\necho \"--- pod\"; kubectl -n zinc get pod auditor -o jsonpath='{.status.phase} {.spec.containers[0].name} {.spec.containers[0].image} sa={.spec.serviceAccountName} pullSecrets={.spec.imagePullSecrets[*].name}{\"\\n\"}'\necho \"--- pod securityContext\"; kubectl -n zinc get pod auditor -o jsonpath='pod={.spec.securityContext} container={.spec.containers[0].securityContext}{\"\\n\"}'\necho \"--- secret type\"; kubectl -n zinc get secret regcred -o jsonpath='{.type}{\"\\n\"}'\necho \"--- secret contents\"; kubectl -n zinc get secret regcred -o jsonpath='{.data.\\.dockerconfigjson}' | base64 -d; echo\necho \"--- serviceaccount pull secrets\"; kubectl -n zinc get sa auditor-sa -o jsonpath='{.imagePullSecrets[*].name}{\"\\n\"}'\necho \"--- pullsecret.txt\"; cat -A /opt/course/10/pullsecret.txt; echo",
   "passCriteria": [
@@ -100,7 +152,13 @@
     },
     {
       "cmd": "vim /opt/course/10/auditor.yaml",
-      "explain": "Add the ServiceAccount and the four fields the message asked for:\nspec:\n  serviceAccountName: auditor-sa\n  securityContext:\n    runAsNonRoot: true\n    seccompProfile:\n      type: RuntimeDefault\n  containers:\n  - name: auditor\n    image: nginxinc/nginx-unprivileged:1.27-alpine\n    ports:\n    - containerPort: 8080\n    securityContext:\n      allowPrivilegeEscalation: false\n      capabilities:\n        drop: [\"ALL\"]\nrunAsNonRoot and seccompProfile may sit at pod or container level; allowPrivilegeEscalation and capabilities exist only on the container. The image is untouched: nginx-unprivileged runs as 101 and listens on 8080, so runAsNonRoot passes at start time and the Pod reaches Running."
+      "explain": "Add the ServiceAccount and the four fields the message asked for:\n```yaml /opt/course/10/auditor.yaml\nspec:\n  serviceAccountName: auditor-sa\n  securityContext:\n    runAsNonRoot: true\n    seccompProfile:\n      type: RuntimeDefault\n  containers:\n  - name: auditor\n    image: nginxinc/nginx-unprivileged:1.27-alpine\n    ports:\n    - containerPort: 8080\n    securityContext:\n      allowPrivilegeEscalation: false\n      capabilities:\n        drop: [\"ALL\"]\n```\nrunAsNonRoot and seccompProfile may sit at pod or container level; allowPrivilegeEscalation and capabilities exist only on the container. The image is untouched: nginx-unprivileged runs as 101 and listens on 8080, so runAsNonRoot passes at start time and the Pod reaches Running.",
+      "docs": [
+        {
+          "title": "Pod Security Standards › Restricted",
+          "url": "https://kubernetes.io/docs/concepts/security/pod-security-standards/#restricted"
+        }
+      ]
     },
     {
       "cmd": "k apply -f /opt/course/10/auditor.yaml\nk get pod auditor -o jsonpath='{.status.phase} {.spec.serviceAccountName} {.spec.imagePullSecrets[*].name}{\"\\n\"}'",

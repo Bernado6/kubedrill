@@ -48,14 +48,46 @@
     }
   ],
   "names": [
-    { "label": "Context", "value": "k8s-net", "kind": "value" },
-    { "label": "Namespace", "value": "mercury", "kind": "resource" },
-    { "label": "Service", "value": "web-svc", "kind": "resource" },
-    { "label": "Deployment", "value": "web-frontend", "kind": "resource" },
-    { "label": "Temp Pod", "value": "tmp-curl", "kind": "resource" },
-    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
-    { "label": "File 1", "value": "/opt/course/1/endpoints.txt", "kind": "path" },
-    { "label": "File 2", "value": "/opt/course/1/response.html", "kind": "path" }
+    {
+      "label": "Context",
+      "value": "k8s-net",
+      "kind": "value"
+    },
+    {
+      "label": "Namespace",
+      "value": "mercury",
+      "kind": "resource"
+    },
+    {
+      "label": "Service",
+      "value": "web-svc",
+      "kind": "resource"
+    },
+    {
+      "label": "Deployment",
+      "value": "web-frontend",
+      "kind": "resource"
+    },
+    {
+      "label": "Temp Pod",
+      "value": "tmp-curl",
+      "kind": "resource"
+    },
+    {
+      "label": "Image",
+      "value": "nginx:1.27-alpine",
+      "kind": "value"
+    },
+    {
+      "label": "File 1",
+      "value": "/opt/course/1/endpoints.txt",
+      "kind": "path"
+    },
+    {
+      "label": "File 2",
+      "value": "/opt/course/1/response.html",
+      "kind": "path"
+    }
   ],
   "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- service\"; kubectl -n mercury get svc web-svc -o jsonpath='{.spec.type} {.spec.ports[0].port} {.spec.ports[0].targetPort} {.spec.selector}{\"\\n\"}'\necho \"--- deployment generation\"; kubectl -n mercury get deploy web-frontend -o jsonpath='{.metadata.generation}{\"\\n\"}'\necho \"--- endpoints\"; kubectl -n mercury get ep web-svc\necho \"--- endpoints.txt\"; cat /opt/course/1/endpoints.txt\necho \"--- response.html\"; wc -c /opt/course/1/response.html; head -4 /opt/course/1/response.html\necho \"--- tmp-curl\"; kubectl -n mercury get pod tmp-curl",
   "passCriteria": [
@@ -110,12 +142,105 @@
     "Temporary Pods get deleted at the end."
   ],
   "commonMistakes": [
-    "Forgetting -n / not setting the namespace, so commands hit default.",
-    "Fixing only the selector and leaving targetPort 8080.",
-    "Applying get -o yaml output that still has resourceVersion/uid/status (Conflict), then delete/recreate loops.",
-    "Running curl on the node instead of in the Pod: empty response file.",
-    "Writing bare IPs one per line instead of the ENDPOINTS column.",
-    "Leaving tmp-curl running.",
-    "Typing grace-period=0 without -- (kubectl reads it as a Pod name)."
+    {
+      "id": "namespace-unset",
+      "kind": "namespace",
+      "text": "Forgetting -n / not setting the namespace, so commands hit default and the Service in mercury is never touched.",
+      "fix": "k config set-context --current --namespace=mercury, then k get svc to prove it."
+    },
+    {
+      "id": "use-context-current",
+      "kind": "flags",
+      "text": "kubectl config use-context --current --namespace=mercury: use-context only switches contexts and takes one argument; --current and --namespace belong to set-context.",
+      "fix": "use-context <name> switches. set-context --current --namespace=<ns> sets. Two commands, every task."
+    },
+    {
+      "id": "selector-unchecked",
+      "kind": "one-side",
+      "text": "Inspecting the Service selector but never comparing it with the Pod labels, so the missing hyphen in app=webfrontend goes unseen.",
+      "fix": "k get pods --show-labels next to k get svc web-svc -o yaml | yq .spec.selector."
+    },
+    {
+      "id": "selector-only",
+      "kind": "one-side",
+      "text": "Fixing only the selector and leaving targetPort 8080: endpoints appear, curl still fails.",
+      "fix": "Compare targetPort with the containerPort in the Deployment before the edit."
+    },
+    {
+      "id": "stale-apply",
+      "kind": "stale-yaml",
+      "text": "Applying get -o yaml output that still has resourceVersion/uid/status (Conflict), then delete/recreate loops.",
+      "fix": "k edit svc web-svc and fix both fields in one pass."
+    },
+    {
+      "id": "yaml-dumps",
+      "kind": "pace",
+      "text": "Reading whole get deploy -o yaml and get svc -o yaml dumps for two facts, then clearing the screen to find them again.",
+      "fix": "k get pods --show-labels and k get svc web-svc -o yaml | yq .spec show both faults on one screen."
+    },
+    {
+      "id": "curl-on-node",
+      "kind": "wrong-place",
+      "text": "Running curl web-svc:80 on the node instead of inside a Pod: the name does not resolve there, so response.html is empty.",
+      "fix": "k exec tmp-curl -- curl -s web-svc:80 > file. curl runs in the Pod, the redirect runs on the node."
+    },
+    {
+      "id": "bare-ips",
+      "kind": "output-shape",
+      "text": "Writing bare IPs one per line instead of the ENDPOINTS column as it appears.",
+      "fix": "k get ep web-svc --no-headers | awk '{print $2}' keeps the column verbatim."
+    },
+    {
+      "id": "header-in-file",
+      "kind": "output-shape",
+      "text": "Leaving the NAME/ENDPOINTS header row in endpoints.txt because --no-headers was dropped from the pipe: the grader sees two lines instead of one.",
+      "fix": "--no-headers on the kubectl side, then cat the file before moving on."
+    },
+    {
+      "id": "ep-without-name",
+      "kind": "output-shape",
+      "text": "k get ep with no Service name: fine with one Service in the namespace, but with several the awk column comes from the wrong row.",
+      "fix": "Always name it: k get ep web-svc."
+    },
+    {
+      "id": "preview-then-rerun",
+      "kind": "pace",
+      "text": "Running the endpoints pipeline and the curl twice, once to look and once to redirect, and scrolling past 25 lines of HTML in between.",
+      "fix": "Redirect first, then head -3 the file. The file is what the grader reads."
+    },
+    {
+      "id": "tmp-pod-left",
+      "kind": "cleanup",
+      "text": "Leaving tmp-curl running after the clock ran out on the last requirement.",
+      "fix": "Chain it: k exec tmp-curl -- curl -s web-svc:80 > file && k delete pod tmp-curl $now."
+    },
+    {
+      "id": "grace-no-dashes",
+      "kind": "shell",
+      "text": "Typing grace-period=0 without -- (kubectl reads it as a Pod name).",
+      "fix": "Set $now once per task and use it: k delete pod tmp-curl $now."
+    },
+    {
+      "id": "awk-brace-unclosed",
+      "kind": "shell",
+      "text": "awk '{print $2' with the closing brace missing: the quotes were right, the brace pair was not, and awk stops with a syntax error.",
+      "fix": "Type the pair '{}' first, then fill it: awk '{print $2}'."
+    },
+    {
+      "id": "head-without-file",
+      "kind": "shell",
+      "text": "… && head -3 with no file argument: head reads standard input, which is the keyboard, so the line hangs until Ctrl-C.",
+      "fix": "Give head the file it should prove: && head -3 /opt/course/1/response.html."
+    }
+  ],
+  "docs": [
+    {
+      "title": "Service › Defining a Service",
+      "url": "https://kubernetes.io/docs/concepts/services-networking/service/#defining-a-service"
+    },
+    {
+      "title": "Debug Services › Does the Service have any Endpoints?",
+      "url": "https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/#does-the-service-have-any-endpoints"
+    }
   ]
 }

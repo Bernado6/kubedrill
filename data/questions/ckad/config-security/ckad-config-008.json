@@ -42,15 +42,51 @@
     }
   ],
   "names": [
-    { "label": "Context", "value": "k8s-config", "kind": "value" },
-    { "label": "Namespace", "value": "cobalt", "kind": "resource" },
-    { "label": "LimitRange", "value": "cobalt-limits", "kind": "resource" },
-    { "label": "Pod 1", "value": "plain", "kind": "resource" },
-    { "label": "Pod 2", "value": "greedy", "kind": "resource" },
-    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
-    { "label": "Refused CPU", "value": "800m", "kind": "value" },
-    { "label": "File 1", "value": "/opt/course/8/defaults.txt", "kind": "path" },
-    { "label": "File 2", "value": "/opt/course/8/rejected.txt", "kind": "path" }
+    {
+      "label": "Context",
+      "value": "k8s-config",
+      "kind": "value"
+    },
+    {
+      "label": "Namespace",
+      "value": "cobalt",
+      "kind": "resource"
+    },
+    {
+      "label": "LimitRange",
+      "value": "cobalt-limits",
+      "kind": "resource"
+    },
+    {
+      "label": "Pod 1",
+      "value": "plain",
+      "kind": "resource"
+    },
+    {
+      "label": "Pod 2",
+      "value": "greedy",
+      "kind": "resource"
+    },
+    {
+      "label": "Image",
+      "value": "nginx:1.27-alpine",
+      "kind": "value"
+    },
+    {
+      "label": "Refused CPU",
+      "value": "800m",
+      "kind": "value"
+    },
+    {
+      "label": "File 1",
+      "value": "/opt/course/8/defaults.txt",
+      "kind": "path"
+    },
+    {
+      "label": "File 2",
+      "value": "/opt/course/8/rejected.txt",
+      "kind": "path"
+    }
   ],
   "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- limitrange\"; kubectl -n cobalt get limitrange cobalt-limits -o jsonpath='{.spec.limits[0]}{\"\\n\"}'\necho \"--- plain resources\"; kubectl -n cobalt get pod plain -o jsonpath='{.spec.containers[0].resources}{\"\\n\"}'\necho \"--- defaults.txt\"; cat -A /opt/course/8/defaults.txt; echo\necho \"--- rejected.txt\"; cat /opt/course/8/rejected.txt; echo \"maximum lines: $(grep -c 'maximum cpu usage per Container is 500m' /opt/course/8/rejected.txt)\"\necho \"--- greedy resources\"; kubectl -n cobalt get pod greedy -o jsonpath='{.spec.containers[0].resources}{\"\\n\"}'\necho \"--- pods\"; kubectl -n cobalt get pods",
   "passCriteria": [
@@ -77,7 +113,13 @@
     },
     {
       "cmd": "k run greedy --image=nginx:1.27-alpine $do > /opt/course/8/greedy.yaml\nvim /opt/course/8/greedy.yaml",
-      "explain": "kubectl run no longer has --requests/--limits flags, so generate the manifest and set the block in vim:\n    resources:\n      requests:\n        cpu: 800m\n      limits:\n        cpu: 800m\nSetting both matters: a request of 800m alone would be checked against the defaulted limit of 200m and fail with 'must be less than or equal to cpu limit', which never mentions maximum."
+      "explain": "kubectl run no longer has --requests/--limits flags, so generate the manifest and set the block in vim:\n```yaml /opt/course/8/greedy.yaml\n    resources:\n      requests:\n        cpu: 800m\n      limits:\n        cpu: 800m\n```\nSetting both matters: a request of 800m alone would be checked against the defaulted limit of 200m and fail with 'must be less than or equal to cpu limit', which never mentions maximum.",
+      "docs": [
+        {
+          "title": "Resource requests and limits of Pod and container",
+          "url": "https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#resource-requests-and-limits-of-pod-and-container"
+        }
+      ]
     },
     {
       "cmd": "k apply -f /opt/course/8/greedy.yaml 2> /opt/course/8/rejected.txt; cat /opt/course/8/rejected.txt",

@@ -20,7 +20,9 @@
     "local-path",
     "output-file"
   ],
-  "requires": { "storageClass": "default" },
+  "requires": {
+    "storageClass": "default"
+  },
   "concepts": [
     "dynamic-provisioning-and-default-storageclass",
     "waitforfirstconsumer-pending-is-normal",
@@ -52,15 +54,51 @@
     }
   ],
   "names": [
-    { "label": "Context", "value": "k8s-build", "kind": "value" },
-    { "label": "Namespace", "value": "condor", "kind": "resource" },
-    { "label": "PVC", "value": "notes-data", "kind": "resource" },
-    { "label": "Deployment", "value": "notes-web", "kind": "resource" },
-    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
-    { "label": "Mount path", "value": "/usr/share/nginx/html", "kind": "path" },
-    { "label": "subPath", "value": "site", "kind": "value" },
-    { "label": "File 1", "value": "/opt/course/10/pvc-status.txt", "kind": "path" },
-    { "label": "File 2", "value": "/opt/course/10/sc.txt", "kind": "path" }
+    {
+      "label": "Context",
+      "value": "k8s-build",
+      "kind": "value"
+    },
+    {
+      "label": "Namespace",
+      "value": "condor",
+      "kind": "resource"
+    },
+    {
+      "label": "PVC",
+      "value": "notes-data",
+      "kind": "resource"
+    },
+    {
+      "label": "Deployment",
+      "value": "notes-web",
+      "kind": "resource"
+    },
+    {
+      "label": "Image",
+      "value": "nginx:1.27-alpine",
+      "kind": "value"
+    },
+    {
+      "label": "Mount path",
+      "value": "/usr/share/nginx/html",
+      "kind": "path"
+    },
+    {
+      "label": "subPath",
+      "value": "site",
+      "kind": "value"
+    },
+    {
+      "label": "File 1",
+      "value": "/opt/course/10/pvc-status.txt",
+      "kind": "path"
+    },
+    {
+      "label": "File 2",
+      "value": "/opt/course/10/sc.txt",
+      "kind": "path"
+    }
   ],
   "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- pvc-status.txt\"; cat -A /opt/course/10/pvc-status.txt\necho \"--- sc.txt\"; cat -A /opt/course/10/sc.txt\necho \"--- default storageclass + binding mode\"; kubectl get sc -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\\.kubernetes\\.io/is-default-class==\"true\")]}{.metadata.name} {.volumeBindingMode}{\"\\n\"}{end}'\necho \"--- pvc: phase sc volume request accessModes\"; kubectl -n condor get pvc notes-data -o jsonpath='{.status.phase} {.spec.storageClassName} {.spec.volumeName} {.spec.resources.requests.storage} {.spec.accessModes}{\"\\n\"}'\necho \"--- pv bound to the claim: name sc reclaim\"; kubectl get pv -o jsonpath='{range .items[?(@.spec.claimRef.name==\"notes-data\")]}{.metadata.name} {.spec.storageClassName} {.spec.persistentVolumeReclaimPolicy}{\"\\n\"}{end}'\necho \"--- deploy: ready/replicas image\"; kubectl -n condor get deploy notes-web -o jsonpath='{.status.readyReplicas}/{.spec.replicas} {.spec.template.spec.containers[0].image}{\"\\n\"}'\necho \"--- mount: name path subPath / claim\"; kubectl -n condor get deploy notes-web -o jsonpath='{range .spec.template.spec.containers[0].volumeMounts[*]}{.name} {.mountPath} subPath={.subPath}{end} / {.spec.template.spec.volumes[*].persistentVolumeClaim.claimName}{\"\\n\"}'\necho \"--- page\"; kubectl -n condor exec deploy/notes-web -- curl -s localhost\necho \"--- volume root on node (expect: site)\"; ls /var/lib/rancher/k3s/storage/*_condor_notes-data/",
   "passCriteria": [

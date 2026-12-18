@@ -1,0 +1,60 @@
+# Routes https://<kubedrill host>/term to ttyd on the node, on the same hostname
+# as the app, so Cloudflare Access protects both with one login and the browser
+# treats the websocket as same-origin (no CORS, no second cookie).
+#
+# Replace the two placeholders before applying (namespace is kubedrill already):
+#   HOST        the public hostname kubedrill is served on
+#   NODE_IP     quantum's LAN address (the one ttyd binds to in the unit file)
+#
+# kubectl apply -f k8s.yaml
+---
+# A Service with no selector: nothing in the cluster matches, so we supply the
+# endpoint ourselves below. Pods (Traefik) resolve kubedrill-term.NAMESPACE to it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: kubedrill-term
+  namespace: kubedrill
+spec:
+  ports:
+    - name: http
+      port: 7681
+      targetPort: 7681
+---
+# The hand-written endpoint: the node itself. The label ties it to the Service.
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: kubedrill-term-node
+  namespace: kubedrill
+  labels:
+    kubernetes.io/service-name: kubedrill-term
+addressType: IPv4
+ports:
+  - name: http
+    port: 7681
+    protocol: TCP
+endpoints:
+  - addresses:
+      - NODE_IP
+---
+# Same host as the app, one extra path. Traefik merges this with the app's own
+# Ingress and forwards websocket upgrades without extra configuration.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kubedrill-term
+  namespace: kubedrill
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: HOST
+      http:
+        paths:
+          - path: /term
+            pathType: Prefix
+            backend:
+              service:
+                name: kubedrill-term
+                port:
+                  number: 7681

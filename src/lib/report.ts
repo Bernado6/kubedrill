@@ -152,6 +152,8 @@ export interface SetResult {
   scorePercent: number;
   outOf: number;
   notes: string;
+  /** Keys of the question's common mistakes hit in this task. */
+  mistakes: string[];
 }
 
 export const MOCK_CAP_MINUTES = 120;

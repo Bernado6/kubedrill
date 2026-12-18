@@ -52,20 +52,76 @@
     }
   ],
   "names": [
-    { "label": "Context", "value": "k8s-config", "kind": "value" },
-    { "label": "Namespace", "value": "neon", "kind": "resource" },
-    { "label": "Deployment", "value": "web", "kind": "resource" },
-    { "label": "ConfigMap 1", "value": "app-props", "kind": "resource" },
-    { "label": "ConfigMap 2", "value": "app-flags", "kind": "resource" },
-    { "label": "Source file", "value": "/opt/course/1/app.properties", "kind": "path" },
-    { "label": "Literal 1", "value": "LOG_LEVEL=debug", "kind": "value" },
-    { "label": "Literal 2", "value": "REGION=eu-west", "kind": "value" },
-    { "label": "Env var", "value": "APP_COLOR", "kind": "value" },
-    { "label": "Prefix", "value": "FLAG_", "kind": "value" },
-    { "label": "Mount path", "value": "/etc/app", "kind": "value" },
-    { "label": "File in Pod", "value": "/etc/app/mode.conf", "kind": "value" },
-    { "label": "Image", "value": "nginx:1.27-alpine", "kind": "value" },
-    { "label": "Answer file", "value": "/opt/course/1/env.txt", "kind": "path" }
+    {
+      "label": "Context",
+      "value": "k8s-config",
+      "kind": "value"
+    },
+    {
+      "label": "Namespace",
+      "value": "neon",
+      "kind": "resource"
+    },
+    {
+      "label": "Deployment",
+      "value": "web",
+      "kind": "resource"
+    },
+    {
+      "label": "ConfigMap 1",
+      "value": "app-props",
+      "kind": "resource"
+    },
+    {
+      "label": "ConfigMap 2",
+      "value": "app-flags",
+      "kind": "resource"
+    },
+    {
+      "label": "Source file",
+      "value": "/opt/course/1/app.properties",
+      "kind": "path"
+    },
+    {
+      "label": "Literal 1",
+      "value": "LOG_LEVEL=debug",
+      "kind": "value"
+    },
+    {
+      "label": "Literal 2",
+      "value": "REGION=eu-west",
+      "kind": "value"
+    },
+    {
+      "label": "Env var",
+      "value": "APP_COLOR",
+      "kind": "value"
+    },
+    {
+      "label": "Prefix",
+      "value": "FLAG_",
+      "kind": "value"
+    },
+    {
+      "label": "Mount path",
+      "value": "/etc/app",
+      "kind": "value"
+    },
+    {
+      "label": "File in Pod",
+      "value": "/etc/app/mode.conf",
+      "kind": "value"
+    },
+    {
+      "label": "Image",
+      "value": "nginx:1.27-alpine",
+      "kind": "value"
+    },
+    {
+      "label": "Answer file",
+      "value": "/opt/course/1/env.txt",
+      "kind": "path"
+    }
   ],
   "checks": "echo \"--- context\"; kubectl config current-context\necho \"--- app-props data\"; kubectl -n neon get cm app-props -o jsonpath='{.data}{\"\\n\"}'\necho \"--- app-flags data\"; kubectl -n neon get cm app-flags -o jsonpath='{.data}{\"\\n\"}'\necho \"--- env\"; kubectl -n neon get deploy web -o jsonpath='{.spec.template.spec.containers[0].env}{\"\\n\"}'\necho \"--- envFrom\"; kubectl -n neon get deploy web -o jsonpath='{.spec.template.spec.containers[0].envFrom}{\"\\n\"}'\necho \"--- volumes\"; kubectl -n neon get deploy web -o jsonpath='{.spec.template.spec.volumes}{\"\\n\"}'\necho \"--- volumeMounts\"; kubectl -n neon get deploy web -o jsonpath='{.spec.template.spec.containers[0].volumeMounts}{\"\\n\"}'\necho \"--- replicas image ready\"; kubectl -n neon get deploy web -o jsonpath='{.spec.replicas} {.spec.template.spec.containers[0].image} {.status.readyReplicas}{\"\\n\"}'\necho \"--- printenv live\"; kubectl -n neon exec deploy/web -- printenv APP_COLOR FLAG_REGION\necho \"--- ls /etc/app in pod\"; kubectl -n neon exec deploy/web -- ls /etc/app\necho \"--- mode.conf live\"; kubectl -n neon exec deploy/web -- cat /etc/app/mode.conf; echo\necho \"--- env.txt\"; cat -A /opt/course/1/env.txt",
   "passCriteria": [
@@ -101,7 +157,17 @@
     },
     {
       "cmd": "k edit deploy web",
-      "explain": "Two things need the template, so do them in one edit. APP_COLOR has a different name from its key color, so envFrom cannot do it and k set env has no flag for a renamed key. Under the container (next to envFrom), add:\n        env:\n        - name: APP_COLOR\n          valueFrom:\n            configMapKeyRef:\n              name: app-props\n              key: color\n        volumeMounts:\n        - name: props\n          mountPath: /etc/app\nand under spec.template.spec (same level as containers):\n      volumes:\n      - name: props\n        configMap:\n          name: app-props\n          items:\n          - key: mode\n            path: mode.conf\nitems restricts the volume to the key mode and path names the file; without items all three keys would appear as files color, mode, retries. mountPath is the directory, path is the file inside it. Then :wq. k edit works on the live object, so there is no resourceVersion conflict and no delete/recreate."
+      "explain": "Two things need the template, so do them in one edit. APP_COLOR has a different name from its key color, so envFrom cannot do it and k set env has no flag for a renamed key. Under the container (next to envFrom), add:\n```yaml\n        env:\n        - name: APP_COLOR\n          valueFrom:\n            configMapKeyRef:\n              name: app-props\n              key: color\n        volumeMounts:\n        - name: props\n          mountPath: /etc/app\n```\nand under spec.template.spec (same level as containers):\n```yaml\n      volumes:\n      - name: props\n        configMap:\n          name: app-props\n          items:\n          - key: mode\n            path: mode.conf\n```\nitems restricts the volume to the key mode and path names the file; without items all three keys would appear as files color, mode, retries. mountPath is the directory, path is the file inside it. Then :wq. k edit works on the live object, so there is no resourceVersion conflict and no delete/recreate.",
+      "docs": [
+        {
+          "title": "Define container environment variables using ConfigMap data",
+          "url": "https://kubernetes.io/docs/tasks/configure-pod-container/configure-pod-configmap/#define-container-environment-variables-using-configmap-data"
+        },
+        {
+          "title": "Add ConfigMap data to a specific path in the Volume",
+          "url": "https://kubernetes.io/docs/tasks/configure-pod-container/configure-pod-configmap/#add-configmap-data-to-a-specific-path-in-the-volume"
+        }
+      ]
     },
     {
       "cmd": "k rollout status deploy web\nk get pods",

@@ -1,5 +1,7 @@
 import type { Question, RecordedAttempt } from "../schema";
+import { docsFor } from "./docs";
 import { fmtMinutes } from "./format";
+import { KIND_INFO, mistakesOf } from "./mistakes";
 import { reqParts } from "./text";
 
 const fence = (code: string, lang = "bash"): string => `\`\`\`${lang}\n${code}\n\`\`\``;
@@ -45,18 +47,28 @@ export function questionToMarkdown(q: Question): string {
   lines.push("## Solution");
   lines.push("");
   q.solution.forEach((s, i) => {
-    lines.push(`${i + 1}. ${s.explain}`);
+    lines.push(`${i + 1}. ${s.explain.replace(/\n```/g, "\n\n```").replace(/```\n/g, "```\n\n")}`);
     lines.push("");
     lines.push(fence(s.cmd));
+    if (s.docs?.length) lines.push("", `   Docs: ${s.docs.map((d) => `[${d.title}](${d.url})`).join(", ")}`);
     lines.push("");
   });
+  const docs = docsFor(q);
+  if (docs.length) {
+    lines.push("## Docs");
+    lines.push("");
+    docs.forEach((d) => lines.push(`- [${d.title}](${d.url})`));
+    lines.push("");
+  }
   lines.push("## Lessons");
   lines.push("");
   q.lessons.forEach((l) => lines.push(`- ${l}`));
   lines.push("");
   lines.push("## Common mistakes");
   lines.push("");
-  q.commonMistakes.forEach((m) => lines.push(`- ${m}`));
+  mistakesOf(q).forEach((m) => {
+    lines.push(`- **${KIND_INFO[m.kind].label}.** ${m.text}${m.fix ? ` Fix: ${m.fix}` : ""}`);
+  });
   lines.push("");
   if (q.concepts.length) {
     lines.push("## Concepts");
