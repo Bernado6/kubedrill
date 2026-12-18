@@ -23,7 +23,7 @@ export interface TerminalSettings {
   fontSize: number;
 }
 
-export const DEFAULT_TERMINAL: TerminalSettings = { base: "/term", fontSize: 14 };
+export const DEFAULT_TERMINAL: TerminalSettings = { base: "/term", fontSize: 15 };
 
 let settingsCache: TerminalSettings | null = null;
 const settingsListeners = new Set<() => void>();
@@ -35,7 +35,7 @@ function readSettings(): TerminalSettings {
     const parsed = raw ? (JSON.parse(raw) as Partial<TerminalSettings>) : {};
     settingsCache = {
       base: typeof parsed.base === "string" && parsed.base.trim() ? parsed.base.trim() : DEFAULT_TERMINAL.base,
-      fontSize: typeof parsed.fontSize === "number" && parsed.fontSize >= 10 && parsed.fontSize <= 22 ? parsed.fontSize : DEFAULT_TERMINAL.fontSize,
+      fontSize: typeof parsed.fontSize === "number" && parsed.fontSize >= 11 && parsed.fontSize <= 24 ? parsed.fontSize : DEFAULT_TERMINAL.fontSize,
     };
   } catch {
     settingsCache = DEFAULT_TERMINAL;

@@ -18,6 +18,18 @@ interface Tab {
   session: string;
 }
 
+/** The Kubernetes helm mark, drawn inline so it takes the chip's colour. */
+function KubeMark() {
+  return (
+    <svg className="kube-mark" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M16 2.5L27.7 8.2v12.6L16 29.5 4.3 20.8V8.2L16 2.5z" fill="currentColor" fillOpacity="0.18" />
+      <circle cx="16" cy="16" r="5" />
+      <circle cx="16" cy="16" r="1.6" fill="currentColor" />
+      <path d="M16 7v4M16 21v4M7.8 11.5l3.5 2M20.7 18.5l3.5 2M24.2 11.5l-3.5 2M11.3 18.5l-3.5 2" />
+    </svg>
+  );
+}
+
 const PILL: Record<LinkState, { label: string; tone: string }> = {
   off: { label: "off", tone: "muted" },
   connecting: { label: "connecting", tone: "warn" },
@@ -73,7 +85,7 @@ export function LabPane() {
 
   const pill = PILL[bus.state];
   const failed = bus.state === "closed" || bus.state === "error";
-  const fontStep = (d: number) => saveTerminalSettings({ ...settings, fontSize: Math.min(22, Math.max(10, settings.fontSize + d)) });
+  const fontStep = (d: number) => saveTerminalSettings({ ...settings, fontSize: Math.min(24, Math.max(11, settings.fontSize + d)) });
 
   return (
     <section className="lab-pane" aria-label="Terminal">
@@ -122,9 +134,12 @@ export function LabPane() {
         {bus.task ? (
           <>
             <span className="muted tiny">This task expects</span>
-            <code>{bus.task.context}</code>
+            <code className="lab-chip">
+              <KubeMark />
+              {bus.task.context}
+            </code>
             <span className="muted tiny">namespace</span>
-            <code>{bus.task.namespace}</code>
+            <code className="lab-chip">{bus.task.namespace}</code>
             <button
               type="button"
               className="btn btn-sm"

@@ -426,35 +426,45 @@ kbd { font: 11px var(--mono); border: 1px solid var(--border); border-bottom-wid
   border-left: 1px solid var(--muted); border-right: 1px solid var(--muted); opacity: 0.6;
 }
 .lab-divider:hover, .lab-divider.dragging { background: var(--accent); }
-.lab-right { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
-.lab-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.lab-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--panel); flex-wrap: wrap; }
-.lab-tabs { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
-.lab-tab { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
-.lab-tab button { font: 600 12px var(--mono); color: var(--muted); background: none; border: 0; padding: 4px 10px; cursor: pointer; }
-.lab-tab.on { border-color: var(--accent); }
-.lab-tab.on button { color: var(--fg); }
-.lab-tab .lab-tab-x { padding: 4px 7px 4px 0; }
+/* The terminal card: a rounded shell on a darker canvas, the palette of designs/terminal mockup. */
+.lab-right { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #070b14; padding: 10px; }
+.lab-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; background: #0b1120; border: 1px solid #1e293b; border-radius: 10px; overflow: hidden; box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35); }
+.lab-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #1e293b; background: #0f172a; flex-wrap: wrap; }
+.lab-tabs { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.lab-tab { display: inline-flex; align-items: center; border: 1px solid #263248; border-radius: 6px; background: #131c31; }
+.lab-tab button { font: 600 13px var(--mono); letter-spacing: 0.02em; color: #94a3b8; background: none; border: 0; padding: 4px 12px; cursor: pointer; }
+.lab-tab.on { border-color: #22c55e; background: rgba(34, 197, 94, 0.1); box-shadow: 0 0 12px rgba(34, 197, 94, 0.22); }
+.lab-tab.on button { color: #f8fafc; }
+.lab-tab .lab-tab-x { padding: 4px 8px 4px 0; }
 .lab-tab .lab-tab-x:hover { color: var(--bad); }
-.lab-tab-add { font: 600 14px/1 var(--mono); color: var(--muted); background: none; border: 1px dashed var(--border); border-radius: var(--radius); width: 26px; height: 26px; cursor: pointer; }
-.lab-tab-add:hover { color: var(--fg); border-color: var(--muted); }
-.lab-tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.lab-pill { display: inline-flex; align-items: center; gap: 6px; font: 11px var(--mono); color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; white-space: nowrap; }
-.lab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--border); display: inline-block; flex: none; }
-.lab-pill.ok .lab-dot, .lab-dot.ok { background: var(--ok); }
+.lab-tab-add { font: 500 13px/1 var(--sans); color: #cbd5e1; background: #131c31; border: 1px solid #263248; border-radius: 6px; width: 28px; height: 28px; cursor: pointer; transition: background 0.12s; }
+.lab-tab-add:hover { background: #1e293b; }
+.lab-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.lab-pane .btn { font: 500 12px var(--sans); color: #cbd5e1; background: #131c31; border: 1px solid #263248; border-radius: 6px; padding: 4px 10px; transition: background 0.12s, transform 0.08s; }
+.lab-pane .btn:hover { background: #1e293b; border-color: #263248; }
+.lab-pane .btn:active { transform: scale(0.96); }
+.lab-pane .btn:disabled { opacity: 0.5; transform: none; }
+.lab-pane .btn.on { border-color: #22c55e; color: #4ade80; }
+.lab-pill { display: inline-flex; align-items: center; gap: 6px; font: 500 12px var(--sans); color: #94a3b8; border: 1px solid #263248; border-radius: 999px; padding: 3px 12px; white-space: nowrap; }
+.lab-dot { width: 6px; height: 6px; border-radius: 50%; background: #334155; display: inline-block; flex: none; }
+.lab-pill.ok .lab-dot, .lab-dot.ok { background: #22c55e; box-shadow: 0 0 8px #22c55e, 0 0 14px rgba(34, 197, 94, 0.6); }
 .lab-pill.warn .lab-dot, .lab-dot.warn { background: var(--warn); }
 .lab-pill.bad .lab-dot, .lab-dot.bad { background: var(--bad); }
-.lab-pill.ok { color: var(--ok); border-color: #14532d; }
-.lab-pill.bad { color: var(--bad); }
-.lab-ctx { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; font-size: 13px; }
-.lab-ctx code { color: #4ade80; border-color: #14532d; background: #0d1f1a; }
+.lab-pill.ok { color: #4ade80; border-color: #166534; background: rgba(22, 101, 52, 0.25); }
+.lab-pill.warn { color: var(--warn); border-color: #854d0e; }
+.lab-pill.bad { color: var(--bad); border-color: #7f1d1d; }
+.lab-ctx { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-bottom: 1px solid #1e293b; background: #111827; flex-wrap: wrap; font-size: 13px; }
+.lab-ctx .muted.tiny { color: #94a3b8; }
+.lab-chip { display: inline-flex; align-items: center; gap: 6px; font: 700 13px var(--mono); color: #4ade80; border: 1px solid #22c55e; background: rgba(34, 197, 94, 0.15); border-radius: 5px; padding: 1px 10px; }
+.kube-mark { width: 15px; height: 15px; flex: none; }
 .lab-ctx-note { margin-left: auto; }
-.lab-settings { padding: 10px 12px; border-bottom: 1px solid var(--border); display: grid; gap: 8px 12px; grid-template-columns: 1fr auto; align-items: end; }
+.lab-settings { padding: 10px 14px; border-bottom: 1px solid #1e293b; display: grid; gap: 8px 12px; grid-template-columns: 1fr auto; align-items: end; background: #0f172a; }
 .lab-settings label { display: flex; flex-direction: column; gap: 4px; }
 .lab-settings p { grid-column: 1 / -1; margin: 0; }
-.lab-body { flex: 1; min-height: 0; padding: 6px 2px 6px 8px; }
+.lab-body { flex: 1; min-height: 0; padding: 16px 12px 12px 18px; background: #0b1120; }
 .term-host { height: 100%; width: 100%; }
 .term-host .xterm { height: 100%; }
+.term-host .xterm-viewport { scrollbar-width: thin; scrollbar-color: #1e293b #0b1120; }
 .btn-run { color: var(--accent); border-color: #14532d; }
 .btn-run:hover { border-color: var(--accent); }
 .btn.on { border-color: var(--accent); color: var(--accent); }
