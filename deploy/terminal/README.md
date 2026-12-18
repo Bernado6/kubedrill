@@ -152,7 +152,8 @@ Habits that matter:
 
 - The capture waits for a prompt. If vim is open in the shell, close it first.
 - Scrolling the wheel up puts tmux in copy mode: an orange `[n/m]` appears top right and typing scrolls instead of reaching the shell. `q` leaves it. The app sends F12 before each command, which the tmux config maps to "leave copy mode" and to nothing otherwise, so buttons keep working.
-- Option+drag selects text in the terminal (tmux owns the mouse for scrolling); Cmd+C copies.
+- Drag to select copies to your clipboard on release (tmux sends the selection as an OSC 52 write; the app's clipboard addon stores it). Option+drag makes a native browser selection instead; Cmd+C copies that.
+- Snap-packaged tools do not run inside the terminal: snap refuses to start a confined app from a systemd service ("is not a snap cgroup"). Install such tools as plain binaries in `/usr/local/bin`, which comes first on PATH. yq: `sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64 && sudo chmod +x /usr/local/bin/yq`.
 - A tab's `×` only hides it; the tmux session stays. `tmux ls` on the node lists them; `tmux kill-server` clears them all.
 - `exit` inside a tab ends that tmux session; the app reconnects into a fresh one.
 

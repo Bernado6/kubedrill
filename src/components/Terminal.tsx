@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
+import { ClipboardAddon } from "@xterm/addon-clipboard";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { pushOutput, setActiveLink, setLinkState, ttydUrls, type LinkState, type TerminalLink, type TerminalSettings } from "../lib/terminal";
@@ -79,6 +80,8 @@ export function Terminal({ session, settings, active, generation, args = [] }: P
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
+    // tmux copies a mouse selection with an OSC 52 sequence; this turns it into a browser clipboard write.
+    term.loadAddon(new ClipboardAddon());
     term.open(host);
 
     let socket: WebSocket | null = null;
