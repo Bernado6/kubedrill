@@ -48,7 +48,8 @@ cols=$(tput cols 2>/dev/null || echo 80)
 W=$(( cols - 6 ))
 [ "$W" -gt 96 ] && W=96
 [ "$W" -lt 44 ] && W=44
-line=$(printf '%*s' "$W" '' | tr ' ' '─')
+# sed, not tr: tr works on bytes and would break the three-byte ─ into question marks.
+line=$(printf '%*s' "$W" '' | sed 's/ /─/g')
 
 hr() { printf '  %s%s%s%s%s\n' "$BORDER" "$1" "$line" "$2" "$R"; }
 # row <plain text> <coloured text>: pads from the plain length so the right border lines up.
