@@ -10,12 +10,13 @@ const check = (name: string, ok: boolean) => {
 };
 
 // What the shell prints: the echoed command (with %s markers), then real markers around each output, then the prompt.
-const raw = "printf '\\n@@G[%s]@@\\n' 0; ( kubectl ... )\n@@G[0]@@\nNodePort 8080 80 30080 api\n@@G[1]@@\n30080\n\n@@G[2]@@\n<!DOCTYPE html>\n1\n@@G[END]@@\nbernado@quantum:~$ ";
+const raw = "printf '\\n@@G[%s]@@\\n' 0; ( kubectl ... )\n@@G[0]@@\nNodePort 8080 80 30080 api\n@@G[1]@@\n30080\n\n@@G[2]@@\n<!DOCTYPE html>\n\nWELCOME\n@@G[END]@@\nbernado@quantum:~$ ";
 const chunks = splitGradeOutput(raw, 3);
 check("split: three chunks", chunks.length === 3);
 check("split: first chunk", chunks[0] === "NodePort 8080 80 30080 api");
 check("split: blank line trimmed", chunks[1] === "30080");
-check("split: last chunk stops at END", chunks[2] === "<!DOCTYPE html>\n1");
+check("split: tmux's scroll blank line dropped", chunks[2] === "<!DOCTYPE html>\nWELCOME");
+check("lines pass despite the blank line", satisfies({ lines: ["<!DOCTYPE html>", "WELCOME"] }, chunks[2]));
 
 check("equals ignores trailing newline", satisfies({ equals: "r f p 2" }, "r f p 2\n"));
 check("lines single", satisfies({ lines: ["30080"] }, "30080\n"));

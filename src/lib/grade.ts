@@ -68,6 +68,18 @@ export function describeExpect(e: Expect): string {
   return bits.join(" and ");
 }
 
+/**
+ * Blank lines in a capture are never the command's: tmux emits its own line
+ * feed when it scrolls the screen, and the pty wraps long lines. Drop them so
+ * `lines` and multi-line `matches` compare the real output only.
+ */
+export function dropBlankLines(s: string): string {
+  return s
+    .split("\n")
+    .filter((l) => l.trim() !== "")
+    .join("\n");
+}
+
 /** Split the captured output on the markers into one chunk per check. */
 export function splitGradeOutput(raw: string, count: number): string[] {
   const chunks: string[] = new Array<string>(count).fill("");
@@ -77,7 +89,7 @@ export function splitGradeOutput(raw: string, count: number): string[] {
     const from = start + MARK(i).length;
     const nextMark = i + 1 < count ? MARK(i + 1) : MARK("END");
     const end = raw.indexOf(nextMark, from);
-    chunks[i] = (end < 0 ? raw.slice(from) : raw.slice(from, end)).trim();
+    chunks[i] = dropBlankLines((end < 0 ? raw.slice(from) : raw.slice(from, end)).trim());
   }
   return chunks;
 }
