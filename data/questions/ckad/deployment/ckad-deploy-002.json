@@ -68,6 +68,20 @@
     "replicasets: the 1.27-alpine ReplicaSet has revision 5 and 4 replicas; the 1.27-alpne ReplicaSet has 0 replicas",
     "revision.txt: 5$"
   ],
+  "grading": [
+    { "req": 1, "label": "bad-image.txt holds the misspelt tag exactly", "cmd": "cat /opt/course/2/bad-image.txt", "expect": { "equals": "nginx:1.27-alpne" } },
+    { "req": 2, "label": "template image is back on nginx:1.27-alpine", "cmd": "kubectl -n amazon get deploy shop -o jsonpath='{.spec.template.spec.containers[0].image}'", "expect": { "equals": "nginx:1.27-alpine" } },
+    { "req": 2, "label": "current revision is 5", "cmd": "kubectl -n amazon get deploy shop -o jsonpath='{.metadata.annotations.deployment\\.kubernetes\\.io/revision}'", "expect": { "equals": "5" } },
+    { "req": 2, "label": "history lists 1 3 4 5: revision 2 was rolled back, not re-set", "cmd": "kubectl -n amazon rollout history deploy shop | tail -n +3 | awk '{print $1}' | tr '\\n' ' '", "expect": { "matches": "^1 3 4 5\\s*$" } },
+    { "req": 2, "label": "revision 5 carries the 1.27-alpine change-cause", "cmd": "kubectl -n amazon rollout history deploy shop | tail -n +3 | awk '$1==5'", "expect": { "matches": "^5\\s+upgrade to 1\\.27-alpine$" } },
+    { "req": 2, "label": "the 1.27-alpine ReplicaSet is revision 5 with 4 replicas", "cmd": "kubectl -n amazon get rs -l app=shop -o jsonpath='{range .items[?(@.spec.template.spec.containers[0].image==\"nginx:1.27-alpine\")]}{.metadata.annotations.deployment\\.kubernetes\\.io/revision} {.spec.replicas}{end}'", "expect": { "equals": "5 4" } },
+    { "req": 2, "label": "the broken 1.27-alpne ReplicaSet is scaled to 0", "cmd": "kubectl -n amazon get rs -l app=shop -o jsonpath='{range .items[?(@.spec.template.spec.containers[0].image==\"nginx:1.27-alpne\")]}{.spec.replicas}{end}'", "expect": { "equals": "0" } },
+    { "req": 3, "label": "4 replicas desired, ready and available", "cmd": "kubectl -n amazon get deploy shop -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.status.availableReplicas}'", "expect": { "equals": "4 4 4" } },
+    { "req": 3, "label": "every shop Pod runs nginx:1.27-alpine", "cmd": "kubectl -n amazon get pods -l app=shop -o jsonpath='{range .items[*]}{.spec.containers[0].image}{\"\\n\"}{end}' | sort -u", "expect": { "equals": "nginx:1.27-alpine" } },
+    { "req": 3, "label": "exactly four shop Pods, all Running", "cmd": "kubectl -n amazon get pods -l app=shop -o jsonpath='{range .items[*]}{.status.phase}{\"\\n\"}{end}' | sort | uniq -c | awk '{print $1, $2}'", "expect": { "equals": "4 Running" } },
+    { "req": 4, "label": "revision.txt holds the post-rollback number only", "cmd": "cat /opt/course/2/revision.txt", "expect": { "equals": "5" } },
+    { "req": 4, "label": "revision.txt equals the Deployment revision annotation", "cmd": "[ \"$(kubectl -n amazon get deploy shop -o jsonpath='{.metadata.annotations.deployment\\.kubernetes\\.io/revision}')\" = \"$(cat /opt/course/2/revision.txt)\" ] && echo SAME || echo DIFFERENT", "expect": { "equals": "SAME" } }
+  ],
   "method": "A stuck rollout keeps the old ReplicaSet mostly running while the new one fails, so first record the evidence from the template (the bad tag), then pick the target revision from kubectl rollout history --revision=N, which prints the image of each revision. A plain rollout undo only goes back one step, to the previous revision (1.27.1-alpine here); --to-revision=N chooses the right one. Rolling back creates a new revision number, so read it after the undo rather than reusing the old one.",
   "solution": [
     {

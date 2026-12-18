@@ -76,6 +76,21 @@
     "chart.txt: podinfo-NEWEST$ (one line, matching the CHART column)",
     "revision.txt: 2$"
   ],
+  "grading": [
+    { "req": 1, "label": "repo podinfo registered with the right URL", "cmd": "helm repo list -o json 2>/dev/null | yq '.[] | select(.name==\"podinfo\") | .url'", "expect": { "equals": "https://stefanprodan.github.io/podinfo" } },
+    { "req": 1, "label": "versions.txt has 5 lines starting with the header", "cmd": "echo \"$(grep -c . /opt/course/11/versions.txt 2>/dev/null) $(head -1 /opt/course/11/versions.txt 2>/dev/null | awk '{print $1, $2, $3, $4, $5}')\"", "expect": { "equals": "5 NAME CHART VERSION APP VERSION" } },
+    { "req": 1, "label": "the 4 rows are podinfo/podinfo", "cmd": "tail -n +2 /opt/course/11/versions.txt 2>/dev/null | awk '{print $1}' | sort -u", "expect": { "equals": "podinfo/podinfo" } },
+    { "req": 1, "label": "first row's CHART VERSION is the newest in the repo", "cmd": "[ -n \"$(sed -n 2p /opt/course/11/versions.txt 2>/dev/null | awk '{print $2}')\" ] && [ \"$(sed -n 2p /opt/course/11/versions.txt | awk '{print $2}')\" = \"$(helm search repo podinfo/podinfo --no-headers 2>/dev/null | awk '{print $2}')\" ] && echo NEWEST || echo NOT_NEWEST", "expect": { "equals": "NEWEST" } },
+    { "req": 2, "label": "release frontend is deployed in congo", "cmd": "helm -n congo list -o json 2>/dev/null | yq '.[] | select(.name==\"frontend\") | .namespace, .status'", "expect": { "lines": ["congo", "deployed"] } },
+    { "req": 2, "label": "exactly one release named frontend in the whole cluster", "cmd": "helm ls -A -o json 2>/dev/null | yq '[.[] | select(.name==\"frontend\")] | length'", "expect": { "equals": "1" } },
+    { "req": 2, "label": "revision 1 was an install of chart podinfo-6.7.0", "cmd": "helm -n congo history frontend -o json 2>/dev/null | yq '.[0] | .revision, .chart, .description'", "expect": { "lines": ["1", "podinfo-6.7.0", "Install complete"] } },
+    { "req": 3, "label": "history has exactly 2 revisions, revision 2 is a completed upgrade", "cmd": "helm -n congo history frontend -o json 2>/dev/null | yq 'length, (.[-1] | .revision, .status, .description)'", "expect": { "lines": ["2", "2", "deployed", "Upgrade complete"] } },
+    { "req": 3, "label": "release chart is the newest version in the repo", "cmd": "[ \"$(helm -n congo list -o json 2>/dev/null | yq '.[] | select(.name==\"frontend\") | .chart')\" = \"podinfo-$(helm search repo podinfo/podinfo --no-headers 2>/dev/null | awk '{print $2}')\" ] && echo NEWEST || echo NOT_NEWEST", "expect": { "equals": "NEWEST" } },
+    { "req": 3, "label": "replicaCount 2 kept in the release values", "cmd": "helm -n congo get values frontend -o json 2>/dev/null | yq '.replicaCount'", "expect": { "equals": "2" } },
+    { "req": 3, "label": "Deployment frontend-podinfo runs 2/2 on the new revision", "cmd": "kubectl -n congo get deploy frontend-podinfo -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.status.updatedReplicas}'", "expect": { "equals": "2 2 2" } },
+    { "req": 4, "label": "chart.txt equals the CHART column of helm ls", "cmd": "[ -s /opt/course/11/chart.txt ] && [ \"$(helm -n congo list -o json 2>/dev/null | yq '.[] | select(.name==\"frontend\") | .chart')\" = \"$(cat /opt/course/11/chart.txt)\" ] && echo SAME || echo DIFFERENT", "expect": { "equals": "SAME" } },
+    { "req": 4, "label": "revision.txt holds the number 2", "cmd": "cat /opt/course/11/revision.txt 2>/dev/null", "expect": { "equals": "2" } }
+  ],
   "method": "A chart repository is a remote index that helm caches locally: helm repo add registers it, helm repo update refreshes the cache, and helm search repo reads the cache (only the newest version per chart unless --versions is given). helm install and helm upgrade pick the newest cached version unless --version <chart version> pins one; the chart version is the CHART VERSION column, not APP VERSION. Helm reads the namespace from the kubeconfig unless -n is given, so set the context namespace first. An upgrade starts again from chart defaults, so earlier --set values survive only with --reuse-values or by repeating them.",
   "solution": [
     {

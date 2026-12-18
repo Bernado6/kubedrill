@@ -76,6 +76,22 @@
     "chart-version.txt: 0.3.1$",
     "revision.txt: 3$"
   ],
+  "grading": [
+    { "req": 1, "label": "release shop in volga is deployed from riverapp-0.3.1", "cmd": "helm -n volga list -o json | yq '.[] | select(.name==\"shop\") | .status, .chart'", "expect": { "lines": ["deployed", "riverapp-0.3.1"] } },
+    { "req": 1, "label": "release shop lives only in volga", "cmd": "helm ls -A -o json | yq '[.[] | select(.name==\"shop\") | .namespace] | join(\" \")'", "expect": { "equals": "volga" } },
+    { "req": 1, "label": "rendered Deployment shop-web has all its Pods ready", "cmd": "kubectl -n volga get deploy shop-web -o jsonpath='{.spec.replicas} {.status.readyReplicas}'", "expect": { "matches": "^([1-9][0-9]*) \\1$" } },
+    { "req": 2, "label": "default-replicas.txt holds the chart default, number only", "cmd": "cat /opt/course/4/default-replicas.txt", "expect": { "equals": "1" } },
+    { "req": 3, "label": "user-supplied replicaCount is 3", "cmd": "helm -n volga get values shop -o json | yq '.replicaCount'", "expect": { "equals": "3" } },
+    { "req": 3, "label": "shop-web runs 3 replicas, 3 ready", "cmd": "kubectl -n volga get deploy shop-web -o jsonpath='{.spec.replicas} {.status.readyReplicas}'", "expect": { "equals": "3 3" } },
+    { "req": 4, "label": "user-supplied image.tag is 1.27-alpine", "cmd": "helm -n volga get values shop -o json | yq '.image.tag'", "expect": { "equals": "1.27-alpine" } },
+    { "req": 4, "label": "Deployment still 3/3 and on nginx:1.27-alpine", "cmd": "kubectl -n volga get deploy shop-web -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.spec.template.spec.containers[0].image}'", "expect": { "equals": "3 3 nginx:1.27-alpine" } },
+    { "req": 4, "label": "helm history: install then two upgrades, nothing else", "cmd": "helm -n volga history shop -o json | yq '.[].description'", "expect": { "lines": ["Install complete", "Upgrade complete", "Upgrade complete"] } },
+    { "req": 4, "label": "current release revision is 3", "cmd": "helm -n volga list -o json | yq '.[] | select(.name==\"shop\") | .revision'", "expect": { "equals": "3" } },
+    { "req": 4, "label": "chart values.yaml and Chart.yaml untouched", "cmd": "yq '.replicaCount, .image.tag' /opt/course/4/chart/values.yaml; yq '.version' /opt/course/4/chart/Chart.yaml", "expect": { "lines": ["1", "1.26-alpine", "0.3.1"] } },
+    { "req": 5, "label": "chart-version.txt holds the Chart.yaml version", "cmd": "cat /opt/course/4/chart-version.txt", "expect": { "equals": "0.3.1" } },
+    { "req": 5, "label": "revision.txt holds 3, the current release revision", "cmd": "cat /opt/course/4/revision.txt", "expect": { "equals": "3" } },
+    { "req": 5, "label": "revision.txt equals the live helm revision", "cmd": "[ \"$(helm -n volga list -o json | yq '.[] | select(.name==\"shop\") | .revision')\" = \"$(cat /opt/course/4/revision.txt)\" ] && echo SAME || echo DIFFERENT", "expect": { "equals": "SAME" } }
+  ],
   "method": "Helm works on releases, and each helm install or helm upgrade is one revision. Three things decide the outcome here: the namespace (helm uses the kubeconfig's current namespace unless -n is given, so set it or pass -n every time), where defaults come from (helm show values <chart> prints the chart's values.yaml, the baseline every upgrade starts from) and value precedence (helm upgrade starts again from those chart defaults; values given with --set on a previous upgrade are dropped unless you repeat them or pass --reuse-values). Read the chart version from Chart.yaml or the CHART column of helm ls, and the revision from helm ls or helm history.",
   "solution": [
     {

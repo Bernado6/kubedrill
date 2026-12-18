@@ -60,6 +60,16 @@
     "blue pods running: 2",
     "selector.txt: {\"app\":\"frontend\",\"color\":\"green\"} (trailing $ optional)"
   ],
+  "grading": [
+    { "req": 1, "label": "Service frontend keeps ClusterIP and port 80", "cmd": "kubectl -n mekong get svc frontend -o jsonpath='{.spec.type} {.spec.ports[0].port}'", "expect": { "equals": "ClusterIP 80" } },
+    { "req": 1, "label": "selector targets color=green", "cmd": "kubectl -n mekong get svc frontend -o jsonpath='{.spec.selector}'", "expect": { "matches": "^\\{(\"app\":\"frontend\",)?\"color\":\"green\"\\}$" } },
+    { "req": 1, "label": "endpoints are exactly the two green Pods, no blue", "cmd": "kubectl -n mekong get endpointslices -l kubernetes.io/service-name=frontend -o jsonpath='{range .items[*].endpoints[*]}{.targetRef.name}{\"\\n\"}{end}' | sed 's/-[^-]*-[^-]*$//' | sort | uniq -c | awk '{print $1, $2}'", "expect": { "equals": "2 frontend-green" } },
+    { "req": 1, "label": "same Service object as at setup (uid unchanged)", "cmd": "[ \"$(kubectl -n mekong get svc frontend -o jsonpath='{.metadata.uid}')\" = \"$(cat /opt/course/6/.svc-uid)\" ] && echo SAME_SERVICE || echo RECREATED", "expect": { "equals": "SAME_SERVICE" } },
+    { "req": 2, "label": "frontend-blue unchanged: 2/2, 1.26-alpine, generation 1", "cmd": "kubectl -n mekong get deploy frontend-blue -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.spec.template.spec.containers[0].image} {.metadata.generation}'", "expect": { "equals": "2 2 nginx:1.26-alpine 1" } },
+    { "req": 2, "label": "two blue Pods Running", "cmd": "kubectl -n mekong get pods -l app=frontend,color=blue --field-selector=status.phase=Running --no-headers 2>/dev/null | grep -c .", "expect": { "equals": "2" } },
+    { "req": 3, "label": "selector.txt equals the live jsonpath output", "cmd": "[ \"$(kubectl -n mekong get svc frontend -o jsonpath='{.spec.selector}')\" = \"$(cat /opt/course/6/selector.txt)\" ] && echo SAME || echo DIFFERENT", "expect": { "equals": "SAME" } },
+    { "req": 3, "label": "selector.txt is the JSON map with color green", "cmd": "cat /opt/course/6/selector.txt", "expect": { "matches": "^\\{(\"app\":\"frontend\",)?\"color\":\"green\"\\}$" } }
+  ],
   "method": "Blue/green keeps two complete Deployments and moves traffic by editing the Service selector, which is instant and reversible. Read both sides first: the selector says app=frontend plus color=blue, the green Pods carry app=frontend plus color=green, so the switch is changing the colour value in the selector. Removing the colour key instead would select both colours, which is a half-switch and fails 'only green'. Nothing else moves: blue stays at 2 replicas as the rollback target. Verify from the Service side (endpoint slice targetRef names) rather than trusting the edit, then redirect the jsonpath output into the file.",
   "solution": [
     {

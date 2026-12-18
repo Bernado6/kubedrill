@@ -69,6 +69,16 @@
     "ledger image replicas ready: busybox:1.36 2 2",
     "strategy.txt: identical to the gateway strategy line"
   ],
+  "grading": [
+    { "req": 1, "label": "gateway strategy type, maxSurge, maxUnavailable, minReadySeconds, progressDeadlineSeconds", "cmd": "kubectl -n rhine get deploy gateway -o jsonpath='{.spec.strategy.type} {.spec.strategy.rollingUpdate.maxSurge} {.spec.strategy.rollingUpdate.maxUnavailable} {.spec.minReadySeconds} {.spec.progressDeadlineSeconds}'", "expect": { "equals": "RollingUpdate 1 0 5 120" } },
+    { "req": 2, "label": "gateway image is nginx:1.27-alpine", "cmd": "kubectl -n rhine get deploy gateway -o jsonpath='{.spec.template.spec.containers[0].image}'", "expect": { "equals": "nginx:1.27-alpine" } },
+    { "req": 2, "label": "gateway replicas unchanged, 4 ready, 4 updated, 4 available", "cmd": "kubectl -n rhine get deploy gateway -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.status.updatedReplicas} {.status.availableReplicas}'", "expect": { "equals": "4 4 4 4" } },
+    { "req": 2, "label": "gateway rollout completed (Progressing reason)", "cmd": "kubectl -n rhine get deploy gateway -o jsonpath='{.status.conditions[?(@.type==\"Progressing\")].reason}'", "expect": { "equals": "NewReplicaSetAvailable" } },
+    { "req": 2, "label": "ledger replica count unchanged", "cmd": "kubectl -n rhine get deploy ledger -o jsonpath='{.spec.replicas} {.status.readyReplicas}'", "expect": { "equals": "2 2" } },
+    { "req": 3, "label": "ledger strategy is Recreate with no rollingUpdate block", "cmd": "kubectl -n rhine get deploy ledger -o jsonpath='{.spec.strategy}'", "expect": { "equals": "{\"type\":\"Recreate\"}" } },
+    { "req": 3, "label": "ledger image and command untouched", "cmd": "kubectl -n rhine get deploy ledger -o jsonpath='{.spec.template.spec.containers[0].image} {.spec.template.spec.containers[0].command}'", "expect": { "equals": "busybox:1.36 [\"sh\",\"-c\",\"while true; do echo ledger; sleep 30; done\"]" } },
+    { "req": 4, "label": "strategy.txt equals the live gateway strategy jsonpath", "cmd": "[ \"$(kubectl -n rhine get deploy gateway -o jsonpath='{.spec.strategy}')\" = \"$(cat /opt/course/7/strategy.txt 2>/dev/null)\" ] && echo SAME || echo DIFFERENT", "expect": { "equals": "SAME" } }
+  ],
   "method": "Strategy fields live under spec (minReadySeconds, progressDeadlineSeconds) and spec.strategy.rollingUpdate (maxSurge, maxUnavailable); none of them is a Pod template change, so setting them does not trigger a rollout, the image change afterwards does. k patch with a merge patch sets several fields in one line; k edit works too. Switching to Recreate requires removing the rollingUpdate block, because the API rejects rollingUpdate parameters on a Recreate strategy: set it to null in a patch or delete the lines in the editor.",
   "solution": [
     {

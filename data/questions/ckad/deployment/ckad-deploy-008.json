@@ -65,6 +65,18 @@
     "pods: two rows, each Running nginx:1.27-alpine REPORT_MODE=batch",
     "rs-before.txt: 1$"
   ],
+  "grading": [
+    { "req": 1, "label": "template image is nginx:1.27-alpine", "cmd": "kubectl -n zambezi get deploy reports -o jsonpath='{.spec.template.spec.containers[0].image}'", "expect": { "equals": "nginx:1.27-alpine" } },
+    { "req": 1, "label": "env REPORT_MODE=batch on container reports", "cmd": "kubectl -n zambezi get deploy reports -o jsonpath='{.spec.template.spec.containers[0].name} {.spec.template.spec.containers[0].env[?(@.name==\"REPORT_MODE\")].value}'", "expect": { "equals": "reports batch" } },
+    { "req": 1, "label": "requests cpu 100m, memory 64Mi", "cmd": "kubectl -n zambezi get deploy reports -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu} {.spec.template.spec.containers[0].resources.requests.memory}'", "expect": { "equals": "100m 64Mi" } },
+    { "req": 2, "label": "rs-before.txt holds the number 1", "cmd": "cat /opt/course/8/rs-before.txt 2>/dev/null", "expect": { "equals": "1" } },
+    { "req": 3, "label": "Deployment is not paused", "cmd": "kubectl -n zambezi get deploy reports -o jsonpath='paused={.spec.paused}'", "expect": { "matches": "^paused=(false)?$" } },
+    { "req": 3, "label": "replicas unchanged, 2 ready, 2 updated", "cmd": "kubectl -n zambezi get deploy reports -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.status.updatedReplicas}'", "expect": { "equals": "2 2 2" } },
+    { "req": 3, "label": "current revision is 2", "cmd": "kubectl -n zambezi get deploy reports -o jsonpath='{.metadata.annotations.deployment\\.kubernetes\\.io/revision}'", "expect": { "equals": "2" } },
+    { "req": 3, "label": "rollout history has exactly 2 revisions", "cmd": "kubectl -n zambezi rollout history deploy/reports | tail -n +3 | grep -c .", "expect": { "equals": "2" } },
+    { "req": 3, "label": "two ReplicaSets kept, one active", "cmd": "echo \"$(kubectl -n zambezi get rs -l app=reports --no-headers 2>/dev/null | grep -c .) $(kubectl -n zambezi get rs -l app=reports --no-headers 2>/dev/null | awk '$2>0' | grep -c .)\"", "expect": { "equals": "2 1" } },
+    { "req": 3, "label": "Pods run the new image with the env var", "cmd": "kubectl -n zambezi get pods -l app=reports --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.spec.containers[0].image} {.spec.containers[0].env[0].name}={.spec.containers[0].env[0].value}{\"\\n\"}{end}' | sort | uniq -c | awk '{print $1, $2, $3}'", "expect": { "equals": "2 nginx:1.27-alpine REPORT_MODE=batch" } }
+  ],
   "method": "Every Pod template change on an unpaused Deployment creates a ReplicaSet and a revision. Pausing stops the controller from creating new ReplicaSets while still accepting spec changes, so several k set commands collapse into one revision on resume. The k set family (image, env, resources) edits the template without opening an editor and takes the container name where it matters. Count ReplicaSets before resuming to prove the pause worked.",
   "solution": [
     {

@@ -69,6 +69,18 @@
     "revision.txt: 2$ (a trailing newline is fine, nothing else)",
     "history.txt: same table as the history section, including the REVISION CHANGE-CAUSE header"
   ],
+  "grading": [
+    { "req": 1, "label": "template image is nginx:1.27-alpine", "cmd": "kubectl -n nile get deploy api -o jsonpath='{.spec.template.spec.containers[0].image}'", "expect": { "equals": "nginx:1.27-alpine" } },
+    { "req": 1, "label": "3 replicas desired, ready and updated", "cmd": "kubectl -n nile get deploy api -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.status.updatedReplicas}'", "expect": { "equals": "3 3 3" } },
+    { "req": 1, "label": "every api Pod runs the new image", "cmd": "kubectl -n nile get pods -l app=api -o jsonpath='{range .items[*]}{.spec.containers[0].image}{\"\\n\"}{end}' | sort -u", "expect": { "equals": "nginx:1.27-alpine" } },
+    { "req": 1, "label": "updated in place: revision 2 and history still has revision 1", "cmd": "kubectl -n nile get deploy api -o jsonpath='{.metadata.annotations.deployment\\.kubernetes\\.io/revision}'; echo; kubectl -n nile rollout history deploy api | tail -n +3 | awk '{print $1}' | tr '\\n' ' '", "expect": { "matches": "^2\\n1 2\\s*$" } },
+    { "req": 2, "label": "change-cause annotation on the Deployment", "cmd": "kubectl -n nile get deploy api -o jsonpath='{.metadata.annotations.kubernetes\\.io/change-cause}'", "expect": { "equals": "update to 1.27-alpine" } },
+    { "req": 2, "label": "rollout history: <none> for 1, the text for 2, nothing higher", "cmd": "kubectl -n nile rollout history deploy api | tail -n +3", "expect": { "matches": "^1\\s+<none>\\n2\\s+update to 1\\.27-alpine$" } },
+    { "req": 3, "label": "revision.txt holds the number only", "cmd": "cat /opt/course/1/revision.txt", "expect": { "equals": "2" } },
+    { "req": 3, "label": "revision.txt equals the Deployment revision annotation", "cmd": "[ \"$(kubectl -n nile get deploy api -o jsonpath='{.metadata.annotations.deployment\\.kubernetes\\.io/revision}')\" = \"$(cat /opt/course/1/revision.txt)\" ] && echo SAME || echo DIFFERENT", "expect": { "equals": "SAME" } },
+    { "req": 4, "label": "history.txt equals the live rollout history output", "cmd": "[ \"$(kubectl -n nile rollout history deploy api)\" = \"$(cat /opt/course/1/history.txt)\" ] && echo SAME || echo DIFFERENT", "expect": { "equals": "SAME" } },
+    { "req": 4, "label": "history.txt has the REVISION CHANGE-CAUSE header", "cmd": "grep -q 'REVISION *CHANGE-CAUSE' /opt/course/1/history.txt && echo YES || echo NO", "expect": { "equals": "YES" } }
+  ],
   "method": "A Deployment change that touches the Pod template creates a new ReplicaSet and a new revision; everything else (annotations, replicas) does not. So change the image with k set image, which needs the container NAME, not the Deployment name; add the change-cause annotation after the change so the controller copies it onto the newest ReplicaSet; then read the revision from the Deployment annotation or from rollout history and write the files.",
   "solution": [
     {

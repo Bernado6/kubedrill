@@ -76,6 +76,21 @@
     "rs-count.txt: 2$",
     "image.txt: nginx:1.27-alpine$"
   ],
+  "grading": [
+    { "req": 1, "label": "revisionHistoryLimit is 1", "cmd": "kubectl -n thames get deploy ledger -o jsonpath='{.spec.revisionHistoryLimit}'", "expect": { "equals": "1" } },
+    { "req": 1, "label": "no kubectl edit / apply / replace field manager on the Deployment", "cmd": "kubectl -n thames get deploy ledger -o jsonpath='{range .metadata.managedFields[*]}{.manager}{\"\\n\"}{end}' | sort -u | grep -qE '^kubectl-(edit|client-side-apply|replace)$' && echo FORBIDDEN_METHOD || echo PATCH_ONLY", "expect": { "equals": "PATCH_ONLY" } },
+    { "req": 1, "label": "history pruned to exactly 2 ReplicaSets", "cmd": "kubectl -n thames get rs --no-headers 2>/dev/null | grep -c .", "expect": { "equals": "2" } },
+    { "req": 1, "label": "rollout history shows exactly 2 revisions", "cmd": "kubectl -n thames rollout history deploy/ledger | tail -n +3 | grep -c .", "expect": { "equals": "2" } },
+    { "req": 2, "label": "template image is nginx:1.27-alpine", "cmd": "kubectl -n thames get deploy ledger -o jsonpath='{.spec.template.spec.containers[0].image}'", "expect": { "equals": "nginx:1.27-alpine" } },
+    { "req": 2, "label": "every remaining ReplicaSet templates nginx:1.27-alpine (1.26 and 1.27.1 gone)", "cmd": "kubectl -n thames get rs -o jsonpath='{range .items[*]}{.spec.template.spec.containers[0].image}{\"\\n\"}{end}' | sort -u", "expect": { "equals": "nginx:1.27-alpine" } },
+    { "req": 3, "label": "restartedAt annotation stamped in the Pod template", "cmd": "kubectl -n thames get deploy ledger -o jsonpath='{.spec.template.metadata.annotations.kubectl\\.kubernetes\\.io/restartedAt}'", "expect": { "matches": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(Z|[+-]\\d{2}:\\d{2})$" } },
+    { "req": 3, "label": "active ReplicaSet carries the restart annotation and the right image", "cmd": "kubectl -n thames get rs -o jsonpath='{range .items[?(@.spec.replicas>0)]}{.spec.template.spec.containers[0].image} {.spec.template.metadata.annotations.kubectl\\.kubernetes\\.io/restartedAt}{\"\\n\"}{end}'", "expect": { "matches": "^nginx:1\\.27-alpine \\d{4}-\\d{2}-\\d{2}T\\S+$" } },
+    { "req": 3, "label": "2 desired, 2 ready, 2 updated, 2 available", "cmd": "kubectl -n thames get deploy ledger -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.status.updatedReplicas} {.status.availableReplicas}'", "expect": { "equals": "2 2 2 2" } },
+    { "req": 3, "label": "rollout completed (Progressing reason)", "cmd": "kubectl -n thames get deploy ledger -o jsonpath='{.status.conditions[?(@.type==\"Progressing\")].reason}'", "expect": { "equals": "NewReplicaSetAvailable" } },
+    { "req": 3, "label": "both Running Pods use nginx:1.27-alpine", "cmd": "kubectl -n thames get pods -l app=ledger --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.spec.containers[0].image}{\"\\n\"}{end}' | sort | uniq -c | awk '{print $1, $2}'", "expect": { "equals": "2 nginx:1.27-alpine" } },
+    { "req": 4, "label": "rs-count.txt equals the live ReplicaSet count", "cmd": "[ -s /opt/course/12/rs-count.txt ] && [ \"$(kubectl -n thames get rs --no-headers 2>/dev/null | grep -c .)\" = \"$(tr -d '[:space:]' < /opt/course/12/rs-count.txt)\" ] && echo SAME || echo DIFFERENT", "expect": { "equals": "SAME" } },
+    { "req": 4, "label": "image.txt holds the bare template image", "cmd": "cat /opt/course/12/image.txt 2>/dev/null", "expect": { "equals": "nginx:1.27-alpine" } }
+  ],
   "method": "kubectl patch changes one field in place on the server, so there is no stale manifest to conflict. The default strategic merge patch takes a partial object as JSON ('{\"spec\":{...}}'); --type=json takes a JSON Patch, which is a list of operations with op, path and value, and the path addresses list items by index. Only Pod template changes create a new revision: a revisionHistoryLimit change does not, an image change does (and reuses an existing ReplicaSet if its template matches), and rollout restart does by stamping a restartedAt annotation into the template. After each completed rollout the controller prunes ReplicaSets with 0 replicas down to the limit, oldest revisions first, so count them only after rollout status returns.",
   "solution": [
     {

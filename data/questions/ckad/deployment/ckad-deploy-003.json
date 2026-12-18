@@ -66,6 +66,18 @@
     "canary pod labels: two rows, each including \"app\":\"checkout\" and \"track\":\"canary\"",
     "split.txt: stable=8$ then canary=2$, two lines only"
   ],
+  "grading": [
+    { "req": 1, "label": "checkout-canary container name and image", "cmd": "kubectl -n danube get deploy checkout-canary -o jsonpath='{.spec.template.spec.containers[0].name} {.spec.template.spec.containers[0].image}'", "expect": { "equals": "checkout nginx:1.27-alpine" } },
+    { "req": 1, "label": "canary Pod template carries app=checkout and track=canary", "cmd": "kubectl -n danube get deploy checkout-canary -o jsonpath='{.spec.template.metadata.labels.app} {.spec.template.metadata.labels.track}'", "expect": { "equals": "checkout canary" } },
+    { "req": 1, "label": "running canary Pods are labelled app=checkout,track=canary", "cmd": "kubectl -n danube get pods -l app=checkout,track=canary --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.spec.containers[0].image}{\"\\n\"}{end}' | sort -u", "expect": { "equals": "nginx:1.27-alpine" } },
+    { "req": 2, "label": "Service checkout still selects app=checkout only, port 80 -> 80", "cmd": "kubectl -n danube get svc checkout -o jsonpath='{.spec.selector} {.spec.ports[0].port} {.spec.ports[0].targetPort}'", "expect": { "equals": "{\"app\":\"checkout\"} 80 80" } },
+    { "req": 2, "label": "checkout-stable image untouched", "cmd": "kubectl -n danube get deploy checkout-stable -o jsonpath='{.spec.template.spec.containers[0].image}'", "expect": { "equals": "nginx:1.26-alpine" } },
+    { "req": 2, "label": "stable Deployment 8 desired, 8 ready", "cmd": "kubectl -n danube get deploy checkout-stable -o jsonpath='{.spec.replicas} {.status.readyReplicas}'", "expect": { "equals": "8 8" } },
+    { "req": 2, "label": "canary Deployment 2 desired, 2 ready", "cmd": "kubectl -n danube get deploy checkout-canary -o jsonpath='{.spec.replicas} {.status.readyReplicas}'", "expect": { "equals": "2 2" } },
+    { "req": 2, "label": "8 stable and 2 canary Pods running", "cmd": "echo \"$(kubectl -n danube get pods -l app=checkout,track=stable --field-selector=status.phase=Running --no-headers 2>/dev/null | grep -c .) $(kubectl -n danube get pods -l app=checkout,track=canary --field-selector=status.phase=Running --no-headers 2>/dev/null | grep -c .)\"", "expect": { "equals": "8 2" } },
+    { "req": 2, "label": "Service checkout has 10 endpoint addresses", "cmd": "kubectl -n danube get endpointslices -l kubernetes.io/service-name=checkout -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{\"\\n\"}{end}' | grep -c .", "expect": { "equals": "10" } },
+    { "req": 3, "label": "split.txt is exactly stable=8 then canary=2", "cmd": "cat /opt/course/3/split.txt", "expect": { "lines": ["stable=8", "canary=2"] } }
+  ],
   "method": "A Service balances evenly across every Pod its selector matches, so the traffic share is just the Pod share: the task fixes the counts for you, 2 canary and 8 stable out of 10, which means scaling stable up from 6 as well as creating the canary. The canary is a second Deployment whose Pod labels share the Service's selector label (app=checkout) and add a distinguishing one (track=canary); its own selector must include track so the two Deployments never adopt each other's Pods. Generate the canary YAML with $do, fix labels and image in vim, apply, then scale stable.",
   "solution": [
     {

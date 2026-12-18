@@ -66,6 +66,18 @@
     "legacy namespace still exists: yukon-legacy Active",
     "legacy resources left: 0"
   ],
+  "grading": [
+    { "req": 1, "label": "portal-web 3/3 Ready on nginx:1.26-alpine", "cmd": "kubectl -n yukon get deploy portal-web -o jsonpath='{.spec.replicas} {.status.readyReplicas} {.status.updatedReplicas} {.spec.template.spec.containers[0].image}'", "expect": { "equals": "3 3 3 nginx:1.26-alpine" } },
+    { "req": 1, "label": "latest portal revision is 4, deployed, a rollback to 2", "cmd": "helm -n yukon history portal -o json | yq '.[-1] | .revision, .status, .description'", "expect": { "lines": ["4", "deployed", "Rollback to 2"] } },
+    { "req": 1, "label": "portal history has exactly 4 revisions (not uninstalled, no extra upgrade)", "cmd": "helm -n yukon history portal -o json | yq 'length'", "expect": { "equals": "4" } },
+    { "req": 1, "label": "current values are revision 2's: replicaCount 3, no image.tag override", "cmd": "helm -n yukon get values portal -o json | yq '.replicaCount, .image.tag'", "expect": { "lines": ["3", "null"] } },
+    { "req": 2, "label": "rev1-tag.txt holds the tag only", "cmd": "cat /opt/course/9/rev1-tag.txt 2>/dev/null", "expect": { "equals": "1.26-alpine" } },
+    { "req": 3, "label": "legacy-ns.txt holds the namespace name only", "cmd": "cat /opt/course/9/legacy-ns.txt 2>/dev/null", "expect": { "equals": "yukon-legacy" } },
+    { "req": 3, "label": "release legacy-portal is gone from every namespace", "cmd": "helm ls -A -o json | yq '[.[] | select(.name==\"legacy-portal\")] | length'", "expect": { "equals": "0" } },
+    { "req": 3, "label": "release portal still listed and deployed", "cmd": "helm ls -A -o json | yq '.[] | select(.name==\"portal\") | .namespace, .status'", "expect": { "lines": ["yukon", "deployed"] } },
+    { "req": 3, "label": "Namespace yukon-legacy still exists and is Active", "cmd": "kubectl get ns yukon-legacy -o jsonpath='{.metadata.name} {.status.phase}' 2>/dev/null", "expect": { "equals": "yukon-legacy Active" } },
+    { "req": 3, "label": "no Deployment or Service left in yukon-legacy", "cmd": "kubectl -n yukon-legacy get deploy,svc --no-headers 2>/dev/null | grep -c .", "expect": { "equals": "0" } }
+  ],
   "method": "Helm questions are answered from Helm's own records: helm ls -A finds releases in every namespace, helm history shows revisions with their status and description, helm get values shows the overrides behind each revision. helm rollback <release> with no revision number goes back to the previous revision and records that as a new revision. helm get values prints only user-supplied values (--set, -f); a key that came from the chart's values.yaml is invisible until you add --all, which merges in the computed defaults. Uninstall always needs the release's own namespace.",
   "solution": [
     {
