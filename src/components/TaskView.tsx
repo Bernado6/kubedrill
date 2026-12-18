@@ -242,16 +242,17 @@ export function TaskView({ id }: { id: string }) {
           {step === "check" && (
             <>
               <CheckOutput question={q} onVerdicts={(v) => setVerdicts(v)} />
-              <section className="panel">
-                <p className="eyebrow">Check block · run on the node, grade on cluster state</p>
+              <details className="panel fold" open={!(lab.open && q.grading.length > 0)}>
+                <summary>
+                  <span className="eyebrow">Check block and pass criteria · for marking by hand</span>
+                  <span className="muted tiny">{lab.open && q.grading.length > 0 ? "the grader above runs the same facts" : "run on the node, grade on cluster state"}</span>
+                </summary>
                 <CodeBlock title="checks" code={q.checks} />
-              </section>
-              <section className="panel">
-                <p className="eyebrow">Pass criteria · what a passing output looks like</p>
+                <p className="eyebrow fold-sub">What a passing output looks like</p>
                 <ul className="criteria">
                   {q.passCriteria.map((c, i) => <li key={i}><code>{c}</code></li>)}
                 </ul>
-              </section>
+              </details>
               <section className="panel">
                 <div className="panel-head">
                   <p className="eyebrow">Mark each part · pass or fail, cluster state only</p>

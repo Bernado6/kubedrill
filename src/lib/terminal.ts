@@ -206,6 +206,13 @@ export function setLabTask(task: LabTask | null): void {
 export const isConnected = (): boolean => bus.state === "open" && active !== null;
 
 /**
+ * F12. The node's tmux config binds it to "leave copy mode" and to nothing at
+ * all otherwise, so sending it first means a wheel-scrolled pane (orange
+ * [n/m] top right, where keystrokes are swallowed) never eats a command.
+ */
+const WAKE = "\x1b[24~";
+
+/**
  * Send text to the shell. Multi-line text is wrapped in a bracketed paste so
  * bash inserts it as one unit; `enter` appends a carriage return so it runs.
  * Single lines go as-is. Returns false when nothing is connected.
@@ -216,8 +223,11 @@ export function sendToTerminal(text: string, opts: { enter?: boolean } = {}): bo
   const body = text.replace(/\r\n/g, "\n").replace(/\n+$/, "");
   const multi = body.includes("\n");
   const payload = multi ? `\x1b[200~${body}\x1b[201~` : body;
-  active.write(payload + (enter ? "\r" : ""));
-  active.focus();
+  const link = active;
+  link.write(WAKE);
+  // A beat for tmux to drop copy mode before the text arrives.
+  window.setTimeout(() => link.write(payload + (enter ? "\r" : "")), 40);
+  link.focus();
   return true;
 }
 

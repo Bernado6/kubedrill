@@ -142,6 +142,7 @@ pulls the output into the page.
 Habits that matter:
 
 - The capture waits for a prompt. If vim is open in the shell, close it first.
+- Scrolling the wheel up puts tmux in copy mode: an orange `[n/m]` appears top right and typing scrolls instead of reaching the shell. `q` leaves it. The app sends F12 before each command, which the tmux config maps to "leave copy mode" and to nothing otherwise, so buttons keep working.
 - Option+drag selects text in the terminal (tmux owns the mouse for scrolling); Cmd+C copies.
 - A tab's `×` only hides it; the tmux session stays. `tmux ls` on the node lists them; `tmux kill-server` clears them all.
 - `exit` inside a tab ends that tmux session; the app reconnects into a fresh one.

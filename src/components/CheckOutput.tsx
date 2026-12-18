@@ -64,7 +64,7 @@ export function CheckOutput({ question: q, onVerdicts }: Props) {
   return (
     <section className={`panel check-run ${outcome ? (outcome.passed === outcome.total ? "hi" : "") : ""}`}>
       <div className="panel-head">
-        <p className="eyebrow">{automated ? "Check my work · graded on cluster state" : "Run the check from here"}</p>
+        <p className="eyebrow">{automated ? "Grade my work · on cluster state" : "Run the check from here"}</p>
         <span className="inline">
           {evidence !== null && evidence !== undefined && (
             <button type="button" className="btn btn-sm" onClick={() => void copy(evidence)}>
@@ -72,13 +72,18 @@ export function CheckOutput({ question: q, onVerdicts }: Props) {
             </button>
           )}
           <button type="button" className="btn btn-primary" disabled={!ready} onClick={() => void run()}>
-            {bus.capturing ? "Checking…" : outcome || output !== null ? "Check again" : automated ? "Check my work" : `Run qb check ${q.id}`}
+            {bus.capturing ? "Grading…" : outcome || output !== null ? "Grade again" : automated ? "Grade my work" : `Run qb check ${q.id}`}
           </button>
         </span>
       </div>
 
       {bus.state !== "open" && <p className="muted tiny">The terminal is not connected. Connect it in the pane, or run the check block there by hand.</p>}
-      {error && <p className="error tiny">{error}</p>}
+      {error && (
+        <p className="error tiny">
+          {error}
+          {/timed out/.test(error) && " · The shell must be at a prompt: not inside vim, not scrolled (orange [n/m] top right, press q), not mid-command."}
+        </p>
+      )}
 
       {outcome && (
         <>

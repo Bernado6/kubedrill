@@ -461,7 +461,30 @@ kbd { font: 11px var(--mono); border: 1px solid var(--border); border-bottom-wid
 .term-toggle { display: inline-flex; align-items: center; gap: 7px; }
 .check-run .panel-head .inline { gap: 6px; }
 .ws-grid.compact { grid-template-columns: 1fr !important; }
-.lab-left .timer { top: 0; margin: 0 0 14px; }
+/* Grid and flex children may not shrink below their content unless told to; code blocks have long lines. */
+.ws-grid > *, .wrap-main, .workspace, .code, .code pre { min-width: 0; }
+.lab-left { overflow-x: hidden; }
+.lab-left .display { font-size: 22px; line-height: 1.25; margin-bottom: 6px; }
+.lab-left .badges { margin: 6px 0 12px; }
+.lab-left .steps-nav { gap: 6px; margin-bottom: 12px; }
+.lab-left .step-tab { padding: 8px 10px; font-size: 13px; gap: 6px; }
+.lab-left .ws-main .panel { padding: 14px 16px; margin-bottom: 12px; }
+.lab-left .timer { top: 0; margin: 0 0 12px; padding: 6px 12px; }
+.lab-left .timer-clock { font-size: 20px; }
+.lab-left .names-inline { margin-bottom: 12px; }
+.lab-left .names-inline summary { padding: 8px 14px; }
+.lab-left .situation { font-size: 15px; }
+.lab-left .req-card { padding: 12px 14px; }
+.lab-left .btn-lg { padding: 9px 16px; font-size: 14px; }
+.panel.fold { padding: 0; }
+.panel.fold > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; }
+.panel.fold > summary::-webkit-details-marker { display: none; }
+.panel.fold > summary .eyebrow { margin: 0; }
+.panel.fold[open] > summary { border-bottom: 1px solid var(--border); }
+.panel.fold > :not(summary) { margin-left: 20px; margin-right: 20px; }
+.panel.fold > .code { margin-top: 14px; }
+.panel.fold > .criteria { margin-bottom: 16px; }
+.panel.fold .fold-sub { margin: 14px 20px 6px; }
 .names-inline { border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); margin: 0 0 16px; }
 .names-inline summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; }
 .names-inline summary::-webkit-details-marker { display: none; }
