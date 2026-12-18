@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
-import { ClipboardAddon } from "@xterm/addon-clipboard";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { pushOutput, setActiveLink, setLinkState, ttydUrls, type LinkState, type TerminalLink, type TerminalSettings } from "../lib/terminal";
@@ -81,8 +80,23 @@ export function Terminal({ session, settings, active, generation, args = [] }: P
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
-    // tmux copies a mouse selection with an OSC 52 sequence; this turns it into a browser clipboard write.
-    term.loadAddon(new ClipboardAddon());
+    // OSC 52: tmux copies a mouse selection by sending "52;<selection>;<base64>".
+    // tmux leaves the selection field empty, which the stock clipboard addon
+    // ignores, so handle it here: empty or "c" means the system clipboard.
+    const osc52 = term.parser.registerOscHandler(52, (data) => {
+      const i = data.indexOf(";");
+      if (i < 0) return false;
+      const selection = data.slice(0, i) || "c";
+      const payload = data.slice(i + 1);
+      if (payload === "?" || !selection.includes("c")) return true; // no read-back, no primary/cut buffers
+      try {
+        const bytes = Uint8Array.from(atob(payload), (ch) => ch.charCodeAt(0));
+        void navigator.clipboard.writeText(new TextDecoder().decode(bytes));
+      } catch {
+        // malformed payload: ignore
+      }
+      return true;
+    });
     term.open(host);
 
     let socket: WebSocket | null = null;
@@ -198,6 +212,7 @@ export function Terminal({ session, settings, active, generation, args = [] }: P
       onData.dispose();
       onBinary.dispose();
       onResize.dispose();
+      osc52.dispose();
       ro.disconnect();
       if (socket) {
         socket.onclose = null;
