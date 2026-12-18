@@ -118,24 +118,28 @@ export function LabPane() {
         </div>
       </header>
 
-      {bus.task && (
-        <div className="lab-ctx">
-          <span className="muted tiny">This task expects</span>
-          <code>{bus.task.context}</code>
-          <span className="muted tiny">namespace</span>
-          <code>{bus.task.namespace}</code>
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={bus.state !== "open"}
-            title="Run kubectl config use-context and set the namespace in the terminal"
-            onClick={() => bus.task && sendToTerminal(contextCommand(bus.task))}
-          >
-            Switch
-          </button>
-          <span className="muted tiny lab-ctx-note">tmux's bottom line shows what the shell is actually on</span>
-        </div>
-      )}
+      <div className="lab-ctx">
+        {bus.task ? (
+          <>
+            <span className="muted tiny">This task expects</span>
+            <code>{bus.task.context}</code>
+            <span className="muted tiny">namespace</span>
+            <code>{bus.task.namespace}</code>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={bus.state !== "open"}
+              title="Run kubectl config use-context and set the namespace in the terminal"
+              onClick={() => bus.task && sendToTerminal(contextCommand(bus.task))}
+            >
+              Switch
+            </button>
+          </>
+        ) : (
+          <span className="muted tiny">No task open. Open one and its context and namespace appear here, with a Switch button.</span>
+        )}
+        <span className="muted tiny lab-ctx-note">the shell's real context / namespace: bottom-right of the terminal</span>
+      </div>
 
       {(showSettings || (failed && bus.state === "error")) && (
         <form
