@@ -17,11 +17,12 @@ env_file="$HOME/.config/kubedrill/env"
 [ -r "$env_file" ] && . "$env_file"
 
 conf="$HOME/.config/kubedrill/tmux.conf"
+rc="$HOME/.config/kubedrill/bashrc"
 
-# First time this session is created: start it detached and have its shell
-# print the welcome once. The leading space keeps the line out of history.
+# First time this session is created: its shell starts from our rcfile, which
+# loads the normal profile and then prints the welcome. Later windows opened
+# inside tmux (prefix c) are plain login shells.
 if ! tmux has-session -t "=$session" 2>/dev/null; then
-  tmux -u -f "$conf" new-session -d -s "$session"
-  tmux send-keys -t "=$session" " clear; $HOME/bin/kubedrill-banner" Enter
+  tmux -u -f "$conf" new-session -d -s "$session" "exec bash --rcfile '$rc'"
 fi
 exec tmux -u -f "$conf" attach-session -t "=$session"

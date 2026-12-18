@@ -37,14 +37,16 @@ before 1.7 the shell was writable by default and `--writable` did not exist.
 ```bash
 mkdir -p ~/bin ~/.config/kubedrill
 scp bkipngeno@<laptop>:~/Desktop/MyProjects/mle/ckad/kubedrill/deploy/terminal/{kubedrill-shell,kubedrill-banner,kube-status} ~/bin/
-scp bkipngeno@<laptop>:~/Desktop/MyProjects/mle/ckad/kubedrill/deploy/terminal/tmux.conf ~/.config/kubedrill/
+scp bkipngeno@<laptop>:~/Desktop/MyProjects/mle/ckad/kubedrill/deploy/terminal/{tmux.conf,bashrc} ~/.config/kubedrill/
 chmod +x ~/bin/kubedrill-shell ~/bin/kubedrill-banner ~/bin/kube-status
 ~/bin/kube-status; echo
 ```
 
-Puts the three scripts where the unit file expects them and the tmux config
-where `kubedrill-shell` loads it from. `kubedrill-banner` is the welcome a
-new session prints once: node, Kubernetes version, days to the exam
+Puts the three scripts where the unit file expects them, and the tmux config
+and the session's bash startup file where `kubedrill-shell` loads them from.
+A new session's shell starts with `bash --rcfile bashrc`: that file loads
+your normal profile and then runs `kubedrill-banner`, the welcome printed
+once per session: node, Kubernetes version, days to the exam
 (`KUBEDRILL_EXAM` in the env file overrides the date), the two lines every
 task starts with, and the context the shell is on. The last line is a smoke test: it should
 print the current context and namespace, for example `k8s / default`. (Run the

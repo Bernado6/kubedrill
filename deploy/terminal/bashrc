@@ -1,0 +1,11 @@
+# Startup file for the shell inside a kubedrill tmux session
+# (bash --rcfile, started by kubedrill-shell). Behave exactly like your normal
+# login shell, then print the welcome once. Nothing here is kubedrill-specific
+# except the last line.
+[ -r /etc/profile ] && . /etc/profile
+if [ -r "$HOME/.profile" ]; then
+  . "$HOME/.profile"            # Ubuntu's .profile sources .bashrc itself
+elif [ -r "$HOME/.bashrc" ]; then
+  . "$HOME/.bashrc"
+fi
+[ -x "$HOME/bin/kubedrill-banner" ] && "$HOME/bin/kubedrill-banner"
