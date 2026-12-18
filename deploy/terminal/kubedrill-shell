@@ -5,7 +5,8 @@
 # hours:5 sessions:12 mocks:2); they are written to ~/.config/kubedrill/plan
 # for the welcome banner.
 # Each tab is a tmux session: a reload or a dropped link attaches to the
-# existing session, so you land back in the same shell.
+# existing session, so you land back in the same shell. The welcome is a
+# tmux popup on attach (tmux.conf), so it shows every time.
 set -u
 session="${1:-drill}"
 session="${session//[^A-Za-z0-9_-]/}"      # tmux session names: keep it to safe characters
@@ -35,13 +36,4 @@ if [ $# -gt 1 ]; then
   mv "$plan.tmp" "$plan"
 fi
 
-conf="$HOME/.config/kubedrill/tmux.conf"
-rc="$HOME/.config/kubedrill/bashrc"
-
-# First time this session is created: its shell starts from our rcfile, which
-# loads the normal profile and then prints the welcome. Later windows opened
-# inside tmux (prefix c) are plain login shells.
-if ! tmux has-session -t "=$session" 2>/dev/null; then
-  tmux -u -f "$conf" new-session -d -s "$session" "exec bash --rcfile '$rc'"
-fi
-exec tmux -u -f "$conf" attach-session -t "=$session"
+exec tmux -u -f "$HOME/.config/kubedrill/tmux.conf" new-session -A -s "$session"

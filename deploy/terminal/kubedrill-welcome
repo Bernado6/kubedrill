@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Runs inside the tmux popup opened on every attach (see tmux.conf). Shows the
+# banner, then waits for a key or 12 seconds; the key is swallowed by the
+# popup and never reaches the shell.
+"$HOME/bin/kubedrill-banner"
+printf '  \e[2many key closes this · it fades by itself in 12 s\e[0m\n'
+read -t 12 -n 1 -s
