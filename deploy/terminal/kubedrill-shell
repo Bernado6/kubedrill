@@ -7,4 +7,11 @@ set -u
 session="${1:-drill}"
 session="${session//[^A-Za-z0-9_-]/}"      # tmux session names: keep it to safe characters
 export TERM=xterm-256color
+
+# ttyd starts us from systemd, not from a login shell, so ~/.bashrc has not
+# run. Anything the tmux status line needs (KUBECONFIG above all) goes in this
+# file as plain `export NAME=value` lines; the tmux server inherits it.
+env_file="$HOME/.config/kubedrill/env"
+[ -r "$env_file" ] && . "$env_file"
+
 exec tmux -u -f "$HOME/.config/kubedrill/tmux.conf" new-session -A -s "${session:-drill}"

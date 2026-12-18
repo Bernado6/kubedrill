@@ -48,6 +48,18 @@ print the current context and namespace, for example `k8s / default`. (Run the
 `scp` from the laptop instead if the node cannot reach it; the paths are the same.)
 
 ```bash
+printf 'export KUBECONFIG=%s\nexport PATH=$PATH:/snap/bin:$HOME/bin\n' "$HOME/.kube/config" > ~/.config/kubedrill/env
+cat ~/.config/kubedrill/env
+```
+
+Writes the environment the tmux server needs. ttyd starts the wrapper from
+systemd, not from a login shell, so nothing in `~/.bashrc` or `/etc/profile`
+has run: the status line's `kubectl` would not be found when kubectl is the
+snap (`/snap/bin` is only added by login shells) and would print `none`. The
+wrapper sources this file before starting tmux. Add any other `export` the
+status line needs here, then `tmux kill-server` so the next tab picks it up.
+
+```bash
 ~/bin/kubedrill-shell try
 ```
 
