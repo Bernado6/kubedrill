@@ -7,7 +7,7 @@ import type { Verdict } from "../lib/grade";
 import { setLastQuestion, setVerified, useVerified } from "../lib/prefs";
 import { questionById } from "../lib/questions";
 import { hrefFor } from "../lib/router";
-import { sendToTerminal, setLabTask, useBus, useLab } from "../lib/terminal";
+import { contextCommand, sendToTerminal, setLabTask, useBus, useLab } from "../lib/terminal";
 import { namesFor, reqParts } from "../lib/text";
 import { trapsFor } from "../lib/traps";
 import { AttemptForm } from "./AttemptForm";
@@ -146,6 +146,33 @@ export function TaskView({ id }: { id: string }) {
           )}
           {step === "prepare" && (
             <>
+              {termReady && (
+                <section className="panel hi prep-actions">
+                  <div className="panel-head">
+                    <p className="eyebrow">Ready the cluster · one click, runs in the terminal</p>
+                    <span className="mono tiny muted">{q.context} / {q.namespace}</span>
+                  </div>
+                  <div className="inline wrap">
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      title="kubectl config use-context, set the namespace, then qb setup on the node"
+                      onClick={() => sendToTerminal(`${contextCommand(q)} && qb setup ${q.id}`)}
+                    >
+                      Set up this task ▸
+                    </button>
+                    <button type="button" className="btn" title="Archive answers, delete practice namespaces, reset every context. Do this first if a previous drill left state." onClick={() => sendToTerminal("ckad-reset")}>
+                      ckad-reset first
+                    </button>
+                    <button type="button" className="btn" title="Print the task sheet in the terminal" onClick={() => sendToTerminal(`qb task ${q.id}`)}>
+                      qb task
+                    </button>
+                  </div>
+                  <p className="muted tiny">
+                    Set up switches the shell to the task's context and namespace and runs the setup block already on the node. If a reset just ran, wait for its namespaces to finish terminating before setting up.
+                  </p>
+                </section>
+              )}
               <section className="panel">
                 <p className="eyebrow">0 · Warm-up, every task, like the exam</p>
                 <p>
@@ -166,16 +193,7 @@ export function TaskView({ id }: { id: string }) {
               <section className="panel">
                 <div className="panel-head">
                   <p className="eyebrow">2 · Build the starting state (untimed)</p>
-                  {termReady && (
-                    <span className="inline">
-                      <button type="button" className="btn btn-sm" title="Archive answers, delete practice namespaces, reset contexts" onClick={() => sendToTerminal("ckad-reset")}>
-                        ckad-reset
-                      </button>
-                      <button type="button" className="btn btn-sm btn-run" title="Run the setup block already on the node" onClick={() => sendToTerminal(`qb setup ${q.id}`)}>
-                        qb setup ▸
-                      </button>
-                    </span>
-                  )}
+                  {termReady && <span className="muted tiny">already done if you pressed Set up above</span>}
                 </div>
                 <CodeBlock title="setup" code={q.setup} />
                 {Object.keys(q.requires).length > 0 && (

@@ -476,6 +476,8 @@ kbd { font: 11px var(--mono); border: 1px solid var(--border); border-bottom-wid
 .lab-left .situation { font-size: 15px; }
 .lab-left .req-card { padding: 12px 14px; }
 .lab-left .btn-lg { padding: 9px 16px; font-size: 14px; }
+.prep-actions .inline { gap: 10px; margin: 4px 0 6px; }
+.prep-inline { margin: 8px 0 12px; gap: 12px; }
 .panel.fold { padding: 0; }
 .panel.fold > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; }
 .panel.fold > summary::-webkit-details-marker { display: none; }

@@ -6,7 +6,7 @@ import { copyText, drillLogLine } from "../lib/export";
 import { fmtClock, fmtMinutes, parseMinutes, todayIso } from "../lib/format";
 import type { ReportData, SetResult } from "../lib/report";
 import { hrefFor } from "../lib/router";
-import { sendToTerminal, setLabTask, useBus, useLab } from "../lib/terminal";
+import { contextCommand, sendToTerminal, setLabTask, useBus, useLab } from "../lib/terminal";
 import { namesFor, reqParts } from "../lib/text";
 import { CheckOutput } from "./CheckOutput";
 import { CodeBlock } from "./CodeBlock";
@@ -246,15 +246,21 @@ export function Runner(p: RunnerProps) {
             {current.id} · {current.weightPercent}% · {current.domain}
             {p.showTaskLinks && <> · <a href={hrefFor({ name: "task", id: current.id })} target="_blank" rel="noreferrer">open full task</a></>}
           </p>
-          <CodeBlock title="context" code={`kubectl config use-context ${current.context}\nkubectl config set-context --current --namespace=${current.namespace}`} />
-          <div className="panel-head">
-            <h3>Setup (untimed)</h3>
-            {termReady && (
-              <button type="button" className="btn btn-sm btn-run" title="Run the setup block already on the node" onClick={() => sendToTerminal(`qb setup ${current.id}`)}>
-                qb setup ▸
+          {termReady && (
+            <div className="inline wrap prep-inline">
+              <button
+                type="button"
+                className="btn btn-primary"
+                title="kubectl config use-context, set the namespace, then qb setup on the node"
+                onClick={() => sendToTerminal(`${contextCommand(current)} && qb setup ${current.id}`)}
+              >
+                Set up this task ▸
               </button>
-            )}
-          </div>
+              <span className="muted tiny">switches to {current.context} / {current.namespace} and runs the setup block on the node; the set clock keeps running</span>
+            </div>
+          )}
+          <CodeBlock title="context" code={`kubectl config use-context ${current.context}\nkubectl config set-context --current --namespace=${current.namespace}`} />
+          <h3>Setup (untimed)</h3>
           <CodeBlock title="setup" code={current.setup} />
           <h3>Situation</h3>
           <p><RichText text={current.situation} names={namesFor(current)} /></p>
