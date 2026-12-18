@@ -486,6 +486,34 @@ kbd { font: 11px var(--mono); border: 1px solid var(--border); border-bottom-wid
 .lab-left .situation { font-size: 15px; }
 .lab-left .req-card { padding: 12px 14px; }
 .lab-left .btn-lg { padding: 9px 16px; font-size: 14px; }
+/* set / mock runner: preparation list, exam-style task, results */
+.prep-list { list-style: none; padding: 0; margin: 10px 0; }
+.prep-row { display: grid; grid-template-columns: 10px 22px 150px 1fr auto; gap: 10px; align-items: center; padding: 7px 8px; border-top: 1px solid var(--border); font-size: 13px; }
+.prep-row:first-child { border-top: 0; }
+.prep-row.ready { color: var(--fg); }
+.prep-row.failed { background: #1c0b0b; }
+.prep-status.ready { color: var(--ok); }
+.prep-status.failed { color: var(--bad); }
+.prep-status.running { color: var(--warn); }
+.prep-out { grid-column: 1 / -1; }
+.prep-out summary { cursor: pointer; color: var(--muted); }
+.exam-infobox { border: 1px solid #1e3a8a; background: #0f172a; border-radius: var(--radius); padding: 12px 16px; margin: 8px 0 4px; }
+.exam-infobox p { margin: 4px 0; }
+.exam-reqs li { margin: 10px 0; line-height: 1.7; }
+.btn-submit { margin-left: auto; border-color: #854d0e; color: var(--warn); }
+.btn-submit:hover { border-color: var(--warn); }
+.confirm-box { margin-top: 14px; padding: 14px 16px; border: 1px solid #854d0e; background: #1c1708; border-radius: var(--radius); }
+.confirm-box p { margin: 0 0 8px; }
+.results-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.result-row { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); padding: 10px 14px; margin: 8px 0; }
+.result-row.pass { border-color: #14532d; }
+.result-row.fail { border-color: #7f1d1d; }
+.result-row.part { border-color: #854d0e; }
+.result-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.result-score { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.result-score input { width: 70px; }
+.result-manual { padding: 8px 0 0; }
+.result-notes { width: 100%; margin-top: 8px; font-size: 13px; }
 .prep-actions .inline { gap: 10px; margin: 4px 0 6px; }
 .prep-actions.bad-edge { border-color: #7f1d1d; }
 .prep-ready { color: var(--ok); font-weight: 600; margin: 10px 0 4px; }
