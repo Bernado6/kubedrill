@@ -477,7 +477,11 @@ kbd { font: 11px var(--mono); border: 1px solid var(--border); border-bottom-wid
 .lab-left .req-card { padding: 12px 14px; }
 .lab-left .btn-lg { padding: 9px 16px; font-size: 14px; }
 .prep-actions .inline { gap: 10px; margin: 4px 0 6px; }
-.prep-inline { margin: 8px 0 12px; gap: 12px; }
+.prep-actions.bad-edge { border-color: #7f1d1d; }
+.prep-ready { color: var(--ok); font-weight: 600; margin: 10px 0 4px; }
+.prep-ready code { color: var(--fg); }
+.prep-failed { color: var(--warn); margin: 10px 0 4px; }
+.prep-ready-mark { display: inline-block; width: 18px; font-weight: 700; }
 .panel.fold { padding: 0; }
 .panel.fold > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; }
 .panel.fold > summary::-webkit-details-marker { display: none; }
