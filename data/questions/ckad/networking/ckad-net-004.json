@@ -132,7 +132,7 @@
       "req": 1,
       "label": "policy selects app=worker and restricts Egress only",
       "cmd": "kubectl -n mars get netpol worker-egress -o jsonpath='{.spec.podSelector.matchLabels.app} {.spec.policyTypes} ingress={.spec.ingress}'",
-      "expect": { "equals": "worker [\"Egress\"] ingress=" }
+      "expect": { "matches": "^worker \\[\"Egress\"\\] ingress=(\\[\\])?$" }
     },
     {
       "req": 1,

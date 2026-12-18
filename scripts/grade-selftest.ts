@@ -34,6 +34,10 @@ check(
 check("matches policy line", satisfies({ matches: "^db \\[\"Ingress\"\\] r backend (pg|8080) TCP$" }, 'db ["Ingress"] r backend pg TCP'));
 check("contains", satisfies({ contains: "Welcome" }, "<h1>Welcome to nginx!</h1>"));
 check("all conditions must hold", !satisfies({ equals: "a", contains: "b" }, "a"));
+check("equals survives a soft wrap", satisfies({ equals: 'busybox:1.36 ["sh","-c","echo processing on $(hostname); sleep 3"]' }, 'busybox:1.36 ["sh","-c","echo proce\nssing on $(hostname); sleep 3"]'));
+check("matches ignores trailing spaces inside lines", satisfies({ matches: "^deleted: db-allow-all\\n\\.spec\\.ingress\\[0\\]\\.ports\\[0\\]\\.port: postgres -> (pg|8080)$" }, "deleted: db-allow-all   \n.spec.ingress[0].ports[0].port: postgres -> pg  \n"));
+check("deny policy accepts ingress=[]", satisfies({ matches: "^catalog \\[\"Ingress\"\\] ingress=(\\[\\])?$" }, 'catalog ["Ingress"] ingress=[]'));
+check("deny policy rejects an allow rule", !satisfies({ matches: "^catalog \\[\"Ingress\"\\] ingress=(\\[\\])?$" }, 'catalog ["Ingress"] ingress=[{"from":[{"podSelector":{}}]}]'));
 
 console.log(failed ? `\n${failed} check(s) failed.` : "\nAll grading self-tests pass.");
 process.exit(failed ? 1 : 0);

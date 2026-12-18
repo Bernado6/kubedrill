@@ -44,16 +44,32 @@ const normLines = (s: string): string[] => {
   return lines;
 };
 
-/** Does `actual` satisfy `expect`? All given conditions must hold. */
+/**
+ * Does `actual` satisfy `expect`? All given conditions must hold.
+ * Lines are right-trimmed first. A value longer than the pane is wide may
+ * arrive soft-wrapped onto two lines, so single-line conditions also pass
+ * against the output with its line breaks removed.
+ */
 export function satisfies(expect: Expect, actual: string): boolean {
-  const out = actual.trim();
-  if (expect.equals !== undefined && out !== expect.equals.trim()) return false;
-  if (expect.matches !== undefined && !new RegExp(expect.matches).test(out)) return false;
-  if (expect.contains !== undefined && !out.includes(expect.contains)) return false;
+  const lines = normLines(actual);
+  const out = lines.join("\n");
+  const unwrapped = lines.join("");
+  const either = (test: (s: string) => boolean) => test(out) || test(unwrapped);
+  if (expect.equals !== undefined) {
+    const want = expect.equals.trim();
+    if (!either((s) => s === want)) return false;
+  }
+  if (expect.matches !== undefined) {
+    const re = new RegExp(expect.matches);
+    if (!either((s) => re.test(s))) return false;
+  }
+  if (expect.contains !== undefined) {
+    const want = expect.contains;
+    if (!either((s) => s.includes(want))) return false;
+  }
   if (expect.lines !== undefined) {
-    const got = normLines(out);
     const want = expect.lines.map((l) => l.replace(/\s+$/, ""));
-    if (got.length !== want.length || got.some((l, i) => l !== want[i])) return false;
+    if (lines.length !== want.length || lines.some((l, i) => l !== want[i])) return false;
   }
   return true;
 }

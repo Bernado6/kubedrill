@@ -130,7 +130,7 @@
       "req": 1,
       "label": "deny policy: selects app=catalog, Ingress, no allow rules",
       "cmd": "kubectl -n earth get netpol catalog-default-deny -o jsonpath='{.spec.podSelector.matchLabels.app} {.spec.policyTypes} ingress={.spec.ingress}'",
-      "expect": { "equals": "catalog [\"Ingress\"] ingress=" }
+      "expect": { "matches": "^catalog \\[\"Ingress\"\\] ingress=(\\[\\])?$" }
     },
     {
       "req": 1,
