@@ -5,7 +5,13 @@
 # Plan numbers come from the app's Plan page, written to
 # ~/.config/kubedrill/plan by kubedrill-shell on each connection.
 # Colours are 24-bit (tmux.conf enables RGB passthrough) and match the app.
-export LC_ALL=C.UTF-8   # so ${#string} counts characters, not bytes (· ← ⎈ are multi-byte)
+# ${#string} must count characters, not bytes (· ← ⎈ are multi-byte), or the
+# right border drifts. Bash reads the locale at start-up, so re-run under a
+# UTF-8 locale rather than setting it mid-script.
+if [ -z "${KUBEDRILL_UTF8:-}" ]; then
+  loc=$(locale -a 2>/dev/null | grep -iE '^(C|en_US)\.utf-?8$' | head -1)
+  KUBEDRILL_UTF8=1 LC_ALL="${loc:-C.UTF-8}" exec "$0" "$@"
+fi
 
 # Plan from the app, with fallbacks.
 plan_file="$HOME/.config/kubedrill/plan"
@@ -84,6 +90,6 @@ else
   row "            export ${now_part} " "           ${CMD} export ${now_part} ${R}"
 fi
 row "now on      ${now}   ← switch to what the task header says" \
-    "${MUTED}now on${R}     ${ACCENT}${B}${now}${R}   ${MUTED}← switch to what the task header says${R}"
+    "${MUTED}now on${R}      ${ACCENT}${B}${now}${R}   ${MUTED}← switch to what the task header says${R}"
 hr '╰' '╯'
 printf '\n'
