@@ -12,6 +12,8 @@ interface Props {
   active: boolean;
   /** Bumped by the Reconnect button to force a fresh connection. */
   generation: number;
+  /** Extra ttyd args (plan key:value pairs for the banner); read at connect time, never forces a reconnect. */
+  args?: string[];
 }
 
 // ttyd's wire protocol: one leading byte says what the rest is.
@@ -35,10 +37,12 @@ interface Api {
  * backoff; tmux on the node keeps the shell alive between connections, so a
  * dropped remote link costs nothing but a few seconds.
  */
-export function Terminal({ session, settings, active, generation }: Props) {
+export function Terminal({ session, settings, active, generation, args = [] }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef(active);
   activeRef.current = active;
+  const argsRef = useRef(args);
+  argsRef.current = args;
   const apiRef = useRef<Api | null>(null);
 
   useEffect(() => {
@@ -122,7 +126,7 @@ export function Terminal({ session, settings, active, generation }: Props) {
 
     const connect = async () => {
       if (disposed) return;
-      const urls = ttydUrls(settings.base, session);
+      const urls = ttydUrls(settings.base, session, argsRef.current);
       report(retries ? "reconnecting" : "connecting", retries ? `attempt ${retries + 1} of ${MAX_RETRIES}` : "");
       let token = "";
       try {

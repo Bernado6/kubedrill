@@ -66,14 +66,15 @@ export function useTerminalSettings(): TerminalSettings {
 
 /**
  * Websocket and token URLs for a ttyd base. ttyd serves its socket at
- * <base>/ws and its auth token at <base>/token; `?arg=<session>` is passed to
- * the command when ttyd runs with -a (we use it as the tmux session name).
+ * <base>/ws and its auth token at <base>/token. With -a, every `arg=` in the
+ * query becomes an argument of the command: the first is the tmux session
+ * name, the rest are key:value pairs from the Plan page for the banner.
  */
-export function ttydUrls(base: string, session: string): { ws: string; token: string } {
+export function ttydUrls(base: string, session: string, extra: string[] = []): { ws: string; token: string } {
   const abs = /^https?:\/\//.test(base) ? new URL(base) : new URL(base, window.location.origin);
   const path = abs.pathname.replace(/\/+$/, "");
   const wsProto = abs.protocol === "https:" ? "wss:" : "ws:";
-  const q = `?arg=${encodeURIComponent(session)}`;
+  const q = "?" + [session, ...extra].map((a) => `arg=${encodeURIComponent(a)}`).join("&");
   return {
     ws: `${wsProto}//${abs.host}${path}/ws${q}`,
     token: `${abs.protocol}//${abs.host}${path}/token`,

@@ -46,9 +46,12 @@ Puts the three scripts where the unit file expects them, and the tmux config
 and the session's bash startup file where `kubedrill-shell` loads them from.
 A new session's shell starts with `bash --rcfile bashrc`: that file loads
 your normal profile and then runs `kubedrill-banner`, the welcome printed
-once per session: node, Kubernetes version, days to the exam
-(`KUBEDRILL_EXAM` in the env file overrides the date), the two lines every
-task starts with, and the context the shell is on. The last line is a smoke test: it should
+once per session: node, Kubernetes version, the exam with its date and days
+left, your weekly plan, the two lines every task starts with, and the
+context the shell is on. The plan numbers come from the app's Plan page:
+each connection passes them as `arg=` values, the wrapper writes them to
+`~/.config/kubedrill/plan`, the banner reads that file. Change the plan in
+the app and the next new session shows it. The last line is a smoke test: it should
 print the current context and namespace, for example `k8s / default`. (Run the
 `scp` from the laptop instead if the node cannot reach it; the paths are the same.)
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { derivePlan, usePlan } from "../lib/prefs";
 import {
   contextCommand,
   saveTerminalSettings,
@@ -36,6 +37,10 @@ export function LabPane() {
   const settings = useTerminalSettings();
   const bus = useBus();
   const lab = useLab();
+  // The Plan page's numbers ride along on each connection so the node's welcome banner matches the app.
+  const plan = usePlan();
+  const derived = derivePlan(plan);
+  const planArgs = [`exam:${plan.exam}`, `date:${plan.examDate}`, `hours:${plan.hoursPerWeek}`, `sessions:${derived.sessionsPerWeek}`, `mocks:${derived.mocks}`];
   const [tabs, setTabs] = useState<Tab[]>([{ session: "drill" }]);
   const [current, setCurrent] = useState("drill");
   const [generation, setGeneration] = useState(0);
@@ -155,7 +160,7 @@ export function LabPane() {
 
       <div className="lab-body">
         {tabs.map((t) => (
-          <Terminal key={t.session} session={t.session} settings={settings} active={t.session === current} generation={generation} />
+          <Terminal key={t.session} session={t.session} settings={settings} active={t.session === current} generation={generation} args={planArgs} />
         ))}
       </div>
     </section>
