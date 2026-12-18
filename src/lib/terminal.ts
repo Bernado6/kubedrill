@@ -23,7 +23,7 @@ export interface TerminalSettings {
   fontSize: number;
 }
 
-export const DEFAULT_TERMINAL: TerminalSettings = { base: "/term", fontSize: 13 };
+export const DEFAULT_TERMINAL: TerminalSettings = { base: "/term", fontSize: 14 };
 
 let settingsCache: TerminalSettings | null = null;
 const settingsListeners = new Set<() => void>();

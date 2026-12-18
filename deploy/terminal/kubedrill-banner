@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Printed once, when a kubedrill terminal session is created (see kubedrill-shell).
+# Not decoration: the node you are on, the days left, the two lines every task
+# starts with, and the context the shell is really on.
+G=$'\e[1;32m'; D=$'\e[2m'; B=$'\e[1m'; R=$'\e[0m'
+exam="${KUBEDRILL_EXAM:-2027-02-03}"
+days=$(( ( $(date -d "$exam" +%s) - $(date +%s) ) / 86400 ))
+ver=$(kubectl version 2>/dev/null | awk '/Server Version/{print $3}')
+now=$("$HOME/bin/kube-status" 2>/dev/null)
+
+printf '\n'
+printf '  %s>_ kubedrill%s   %s%s · %s%s\n' "$G" "$R" "$D" "$(hostname)" "${ver:-kubernetes}" "$R"
+printf '  %sCKAD · %s · %s%s days left%s\n' "$D" "$(date -d "$exam" '+%a %-d %b %Y')" "$R$B" "$days" "$R"
+printf '\n'
+printf '  %severy task%s   export do="--dry-run=client -o yaml" now="--force --grace-period=0"\n' "$D" "$R"
+printf '  %snow on%s       %s%s%s   %sthe task header says where to switch%s\n' "$D" "$R" "$G" "${now:-?}" "$R" "$D" "$R"
+printf '\n'

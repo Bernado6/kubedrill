@@ -69,8 +69,8 @@
     {
       "req": 4,
       "label": "response.html is the nginx welcome page",
-      "cmd": "head -1 /opt/course/2/response.html; grep -c 'Welcome to nginx!' /opt/course/2/response.html",
-      "expect": { "lines": ["<!DOCTYPE html>", "1"] }
+      "cmd": "head -1 /opt/course/2/response.html; grep -q 'Welcome to nginx!' /opt/course/2/response.html && echo WELCOME || echo NO-WELCOME",
+      "expect": { "lines": ["<!DOCTYPE html>", "WELCOME"] }
     },
     {
       "req": 4,
